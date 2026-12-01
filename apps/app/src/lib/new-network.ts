@@ -52,7 +52,9 @@ async function exists(uri: string, ifUnknown: boolean): Promise<boolean> {
  * Whether a previous network can be continued (see `hasContinuableNetwork`). Every unknown errs towards
  * "there's a network to keep": an unreadable database counts as present, and an unreadable ephemeral marker
  * as absent, so a read failure can never make setup offer to start over without the hold-to-erase step.
- * A stored new network the launcher hasn't applied yet also counts: Continue sends it again.
+ * A stored new network the launcher hasn't applied yet also counts: Continue sends it again. So does one that
+ * can't be read: it may hold a setup that already cleared the previous keys, and Continue then locks until
+ * it can be read, where a fresh start would lose it.
  */
 export async function detectPreviousNetwork(): Promise<boolean> {
   const [database, ephemeralMarker, newNetwork] = await Promise.all([
@@ -60,6 +62,7 @@ export async function detectPreviousNetwork(): Promise<boolean> {
     exists(`${DATA_DIR}.loam-db-ephemeral`, false),
     loadPendingNewNetwork(),
   ]);
+  // `newNetwork` is the stored operation or PENDING_NEW_NETWORK_UNREADABLE: both count.
   return hasContinuableNetwork({ database, ephemeralMarker, newNetworkQueued: newNetwork !== undefined });
 }
 
@@ -101,7 +104,11 @@ export function saveSetupRecord(record: SetupRecord): Promise<void> {
  */
 export async function clearSetupRecord(): Promise<void> {
   await SecureStore.deleteItemAsync(SETUP_RECORD_ITEM).catch(() => undefined);
-  await writePendingNewNetworkItem(null);
+  // Best effort like the setup record, but tried twice: the operation holds the network's name and settings,
+  // and a copy left behind is sent to the launcher again at the next launch.
+  if (!(await writePendingNewNetworkItem(null))) {
+    await writePendingNewNetworkItem(null);
+  }
 }
 
 export type PrepareResult = { ok: true } | { ok: false; error: string };
@@ -136,15 +143,19 @@ export async function prepareNewNetwork(record: SetupRecord, locale: AppLocale):
     return { ok: false, error: t('newNetwork.readKeysFailed') };
   }
   // An operation an earlier, unapplied setup stored: put back if this one fails, since that setup already
-  // cleared the keys of the network before it.
+  // cleared the keys of the network before it. Unreadable: stop before changing anything, since a rollback
+  // would otherwise delete what it couldn't read.
   const storedBefore = await readPendingNewNetworkItem();
+  if (!storedBefore) {
+    return { ok: false, error: t('hostError.secureStore', { error: PENDING_NEW_NETWORK_ITEM }) };
+  }
   const operation = createNewNetworkOperation(
     presetConfig(record.preset, record.nodeName, locale, record.connection === 'join' ? record.peer : undefined),
   );
   /** Undo everything done so far; the error says whether the previous network was fully put back. */
   const rollBack = async (error: string, keysTouched: boolean, operationStored: boolean): Promise<PrepareResult> => {
     const keysBack = keysTouched ? await restoreStoredDbKeys(keys) : true;
-    const operationBack = operationStored ? await writePendingNewNetworkItem(storedBefore) : true;
+    const operationBack = operationStored ? await writePendingNewNetworkItem(storedBefore.value) : true;
     const modeBack = target === current || (await setDbEncryptionMode(current)).ok;
     const hintBack = await writeModeHint(current);
     return keysBack && operationBack && modeBack && hintBack
@@ -161,13 +172,19 @@ export async function prepareNewNetwork(record: SetupRecord, locale: AppLocale):
     return rollBack(t('newNetwork.saveHintFailed'), false, false);
   }
   // Stored before the first step that can't be undone: from the key clear on, the previous network can't be
-  // opened, so a launch after the app is killed must still find this operation and send it again.
-  if (!(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation)))) {
+  // opened, so a launch after the app is killed must still find this operation and send it again. Stored as
+  // not cleared: a launch that finds it so runs the clear itself (db-encryption.ts `restorePendingNewNetwork`).
+  if (!(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, false)))) {
     return rollBack(t('hostError.secureStore', { error: PENDING_NEW_NETWORK_ITEM }), false, true);
   }
   const cleared = await clearStoredDbKeys();
   if (!cleared.ok) {
     return rollBack(cleared.error ?? t('newNetwork.clearKeysFailed'), true, true);
+  }
+  // Marked cleared before the new network can mint its device secret, so no later launch clears it. If the
+  // mark doesn't land, a launch after the mint would delete that secret: undo instead.
+  if (!(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, true)))) {
+    return rollBack(t('hostError.secureStore', { error: PENDING_NEW_NETWORK_ITEM }), true, true);
   }
   if (current === 'passphrase' && target !== 'passphrase') {
     await clearStoredPassphrase();

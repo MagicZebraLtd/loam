@@ -396,7 +396,12 @@ runtime takes about ten seconds, up to a minute after an update), and without th
 launch offered to continue the previous network and booted its old configuration under the new storage
 mode. A launch loads the stored operation before it answers the launcher's first key request and sends it
 again under the same id; while one is stored, the opening screen's Continue is for the new network, and
-an Emergency Reset's close removes it with the setup record. main.js applies it through `new-network.js`
+an Emergency Reset's close removes it with the setup record. The stored copy also says whether setup
+finished clearing the previous network's keys (`keysCleared`: stored as not cleared, then the clear, then
+stored again as cleared). A launch that finds it not cleared, because the app was killed in between, runs
+the clear itself before any key is answered (`restorePendingNewNetwork`, `src/lib/db-encryption.ts`), so
+the new network is never keyed by the previous network's device secret. If the stored copy can't be read,
+or that clear fails, no key is answered and the launcher locks with Retry; nothing is deleted. main.js applies it through `new-network.js`
 `applyNewNetwork` before the boot decision reads the folder: durably write a `.loam-setup-pending` marker
 naming the operation, empty the folder (keeping the marker and the mode hint, which already holds the
 new network's mode), durably write `config.json`, then record the id in `.loam-setup-applied` and drop

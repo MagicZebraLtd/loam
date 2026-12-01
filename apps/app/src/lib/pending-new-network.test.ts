@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { failSecureStoreItem, resetSecureStoreMock, secureStoreMock } from '@/test-utils/mocks';
+import { clearSecureStoreFailure, failSecureStoreItem, resetSecureStoreMock, secureStoreMock } from '@/test-utils/mocks';
 
 vi.mock('expo-secure-store', () => secureStoreMock);
 
@@ -8,7 +8,10 @@ const {
   acknowledgesNewNetwork,
   loadPendingNewNetwork,
   parseNewNetworkOperation,
+  parseStoredNewNetwork,
   PENDING_NEW_NETWORK_ITEM,
+  PENDING_NEW_NETWORK_UNREADABLE,
+  readPendingNewNetworkItem,
   restoredNewNetwork,
   serializeNewNetworkOperation,
   writePendingNewNetworkItem,
@@ -22,7 +25,14 @@ beforeEach(() => {
 
 describe('parseNewNetworkOperation', () => {
   it('reads back what was stored', () => {
-    expect(parseNewNetworkOperation(serializeNewNetworkOperation(operation))).toEqual(operation);
+    expect(parseNewNetworkOperation(serializeNewNetworkOperation(operation, true))).toEqual(operation);
+  });
+
+  it('reads back whether the previous keys were cleared, and counts a record without the mark as not cleared', () => {
+    expect(parseStoredNewNetwork(serializeNewNetworkOperation(operation, true))).toEqual({ operation, keysCleared: true });
+    expect(parseStoredNewNetwork(serializeNewNetworkOperation(operation, false))).toEqual({ operation, keysCleared: false });
+    expect(parseStoredNewNetwork(JSON.stringify(operation))).toEqual({ operation, keysCleared: false });
+    expect(parseStoredNewNetwork(JSON.stringify({ ...operation, keysCleared: 'yes' }))).toEqual({ operation, keysCleared: false });
   });
 
   it('counts anything malformed as none', () => {
@@ -72,8 +82,8 @@ describe('loadPendingNewNetwork', () => {
   });
 
   it('loads a stored operation and leaves it stored', async () => {
-    expect(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation))).toBe(true);
-    expect(await loadPendingNewNetwork()).toEqual(operation);
+    expect(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, true))).toBe(true);
+    expect(await loadPendingNewNetwork()).toEqual({ operation, keysCleared: true });
     expect(await secureStoreMock.getItemAsync(PENDING_NEW_NETWORK_ITEM)).not.toBeNull();
   });
 
@@ -83,16 +93,27 @@ describe('loadPendingNewNetwork', () => {
     expect(await secureStoreMock.getItemAsync(PENDING_NEW_NETWORK_ITEM)).toBeNull();
   });
 
-  it('treats an unreadable record as none, and never rejects', async () => {
+  it('says when the record cannot be read, keeps it, and never rejects', async () => {
+    await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, true));
     failSecureStoreItem(PENDING_NEW_NETWORK_ITEM);
-    await expect(loadPendingNewNetwork()).resolves.toBeUndefined();
+    await expect(loadPendingNewNetwork()).resolves.toBe(PENDING_NEW_NETWORK_UNREADABLE);
+    clearSecureStoreFailure(PENDING_NEW_NETWORK_ITEM);
+    expect(await loadPendingNewNetwork()).toEqual({ operation, keysCleared: true });
+  });
+});
+
+describe('readPendingNewNetworkItem', () => {
+  it('tells an absent item from one that cannot be read', async () => {
+    expect(await readPendingNewNetworkItem()).toEqual({ value: null });
+    failSecureStoreItem(PENDING_NEW_NETWORK_ITEM);
+    expect(await readPendingNewNetworkItem()).toBeUndefined();
   });
 });
 
 describe('writePendingNewNetworkItem', () => {
   it('says when the write did not land', async () => {
     failSecureStoreItem(PENDING_NEW_NETWORK_ITEM);
-    expect(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation))).toBe(false);
+    expect(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, false))).toBe(false);
     expect(await writePendingNewNetworkItem(null)).toBe(false);
   });
 });

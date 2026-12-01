@@ -7,6 +7,7 @@ import {
   closeAfterReset,
   finishWipeKeyClear,
   mayRebootstrapAfterWipe,
+  noteStatusForResetScreen,
   requestEmergencyReset,
   resetOutcome,
   resetScreenReportsBootError,
@@ -287,12 +288,42 @@ describe("a reset that couldn't verify its erase reports on its own screen", () 
     }
   });
 
+  it('holds the error back while the reset screen reports it, and keeps it until the node is ready again', () => {
+    const error = { status: 'error', code: 'kill_switch_wipe_incomplete' };
+    const held = noteStatusForResetScreen(undefined, error, true, 'working');
+    expect(held).toEqual({ holdBack: true, held: error });
+    // The reset then fails or gets no answer: the screen can close, and the held error is still there to show.
+    expect(noteStatusForResetScreen(held.held, { status: 'notice', code: 'db_encryption_notice' }, true, 'failed')).toEqual({
+      holdBack: false,
+      held: error,
+    });
+    expect(noteStatusForResetScreen(held.held, { status: 'ready' }, true, 'failed')).toEqual({ holdBack: false, held: undefined });
+  });
+
+  it('shows at once, and holds nothing, for an error the reset screen does not report', () => {
+    for (const [payload, phase] of [
+      [{ status: 'error', code: 'kill_switch_wipe_incomplete' }, 'failed'],
+      [{ status: 'error', code: 'kill_switch_wipe_incomplete' }, 'idle'],
+      [{ status: 'error', code: 'db_encryption_locked' }, 'working'],
+    ] as const) {
+      expect(noteStatusForResetScreen(undefined, payload, true, phase), `${payload.code} ${phase}`).toEqual({
+        holdBack: false,
+        held: undefined,
+      });
+    }
+  });
+
   it("is what the host screen's status listener asks, with the phase the reset screen reports", () => {
     const screen = readFileSync(join(__dirname, '../app/index.tsx'), 'utf8');
     const overlay = readFileSync(join(__dirname, '../components/emergency-reset.tsx'), 'utf8');
     expect(screen).toMatch(
-      /payload\?\.status === 'error'\) \{[\s\S]{0,300}?if \(resetScreenReportsBootError\(nodeStatus === 'ready', resetPhaseRef\.current, payload\.code\)\) \{\s*return;\s*\}\s*clearTimeout\(startupTimeout\);/,
+      /const onStatus = \(payload: StatusPayload\) => \{[\s\S]{0,400}?noteStatusForResetScreen\([\s\S]{0,200}?nodeStatus === 'ready',\s*resetPhaseRef\.current,\s*\);\s*heldResetBootErrorRef\.current = noted\.held;\s*if \(noted\.holdBack\) \{\s*return;\s*\}/,
     );
+    // Closing the reset screen with LOAM still open shows the error it held back.
+    expect(screen).toMatch(
+      /resetPhaseRef\.current = 'idle';\s*setResetOpen\(false\);[\s\S]{0,200}?const held = heldResetBootErrorRef\.current;\s*heldResetBootErrorRef\.current = undefined;\s*if \(held\) \{\s*onStatusRef\.current\?\.\(held\);\s*\}/,
+    );
+    expect(screen).toMatch(/addListener\('loam-status', onStatus\);\s*onStatusRef\.current = onStatus;/);
     expect(screen).toMatch(/onPhaseChange=\{\(phase\) => \{\s*resetPhaseRef\.current = phase;\s*\}\}/);
     // Every phase change goes through the one setter that reports it.
     expect(overlay).toMatch(/function setPhase\(next: Phase\): void \{\s*setPhaseState\(next\);\s*onPhaseChange\?\.\(next\.kind\);\s*\}/);

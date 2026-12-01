@@ -434,7 +434,8 @@ Google Play bundle is `versionCode` 14.
   network and then leaving the app within the first seconds could lose the choice. The next launch offered
   the previous network, whose data was already gone, and Continue started with its old settings: a host who
   chose Private got open joining and no retention limit. The choice is now stored until the network exists,
-  and Continue is for the new network. (docs/04)
+  and Continue is for the new network. The previous network's key is destroyed before the new network gets
+  one, also when the app was closed part-way through. (docs/04)
 - **Android host: an Emergency Reset that can't finish reports it on the reset screen.** The start-up error
   screen replaced it, with an instruction that was wrong when the reset could not be recorded. (docs/04)
 - **Android host: choosing a new encryption setting on a running network waits for the next start.** It took

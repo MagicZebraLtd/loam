@@ -198,6 +198,27 @@ export function resetScreenReportsBootError(nodeReady: boolean, phase: ResetScre
   );
 }
 
+/**
+ * What the host screen does with a launcher status while the reset screen may be up: `holdBack` when the
+ * reset screen reports it ({@link resetScreenReportsBootError}), and the boot error held back from now on.
+ * A held error stays until a later `ready` (the node came back, so it no longer describes the node) or the
+ * reset screen closes. The screen can close with LOAM still open only after a reset that never ran or got no
+ * answer (`failed`; the timeout can pass after the server reported its error), and the node is then locked:
+ * index.tsx applies the held error at that close, as it would have without the reset screen, so the host
+ * isn't left on a ready view over a node that answers 503.
+ */
+export function noteStatusForResetScreen<T extends { status?: string; code?: string }>(
+  held: T | undefined,
+  payload: T,
+  nodeReady: boolean,
+  phase: ResetScreenPhase,
+): { holdBack: boolean; held: T | undefined } {
+  if (payload.status === 'error' && resetScreenReportsBootError(nodeReady, phase, payload.code)) {
+    return { holdBack: true, held: payload };
+  }
+  return { holdBack: false, held: payload.status === 'ready' ? undefined : held };
+}
+
 /** Long enough for an encrypted wipe on a slow phone; the server answers as soon as it's done. */
 const DEFAULT_TIMEOUT_MS = 30_000;
 

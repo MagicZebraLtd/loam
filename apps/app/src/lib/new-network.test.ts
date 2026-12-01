@@ -96,6 +96,25 @@ describe('setup record', () => {
     expect(await loadSetupRecord()).toEqual({ preset: 'private', nodeName: 'Camp', connection: 'wifi' });
   });
 
+  it('removes a stored new network even when the first delete fails', async () => {
+    await secureStoreMock.setItemAsync('loam.newNetwork', JSON.stringify({ id: '0123456789abcdef', config: {}, keysCleared: true }));
+    const realDelete = secureStoreMock.deleteItemAsync;
+    let failures = 1;
+    const deleteSpy = vi.spyOn(secureStoreMock, 'deleteItemAsync').mockImplementation(async (key: string) => {
+      if (key === 'loam.newNetwork' && failures > 0) {
+        failures -= 1;
+        throw new Error('Keystore busy');
+      }
+      return realDelete(key);
+    });
+    try {
+      await clearSetupRecord();
+    } finally {
+      deleteSpy.mockRestore();
+    }
+    expect(await secureStoreMock.getItemAsync('loam.newNetwork')).toBeNull();
+  });
+
   it('is forgotten by clearSetupRecord, and a failed delete never throws', async () => {
     await saveSetupRecord({ preset: 'private', nodeName: 'Camp', connection: 'wifi' });
     await clearSetupRecord();
@@ -365,5 +384,210 @@ describe('a new network survives the app being killed before the launcher applie
     const host = launch();
     expect((await host.ask()).newNetwork).toBeUndefined();
     host.cleanup();
+  });
+});
+
+describe('a setup killed between storing the new network and clearing the previous keys', () => {
+  const PENDING_ITEM = 'loam.newNetwork';
+  const DEVICE_SECRET_ITEM = 'loam-db-encryption-device-secret';
+  const OPERATION = { id: '0123456789abcdef', config: { node: { name: 'Camp' } } };
+
+  /** One launch's bridge, as in the suite above. */
+  function launch() {
+    const posted: Record<string, unknown>[] = [];
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const cleanup = registerDbEncryption({
+      addListener: (name, handler) => handlers.set(name, handler),
+      removeAllListeners: (name) => handlers.delete(name),
+      post: (_name, payload) => posted.push(payload as Record<string, unknown>),
+    });
+    return {
+      cleanup,
+      async ask(): Promise<Record<string, unknown>> {
+        const before = posted.length;
+        handlers.get('loam-db-key-request')?.({ requestId: `r${before}` });
+        await vi.waitFor(() => expect(posted.length).toBe(before + 1));
+        return posted[before]!;
+      },
+    };
+  }
+
+  /** What setup leaves when the app dies right after storing the operation: mode set, old key still there. */
+  async function killedSetup(stored: string): Promise<string | undefined> {
+    await setDbEncryptionMode('persistent');
+    const oldKey = (await resolveDbKey('persistent')).key;
+    await secureStoreMock.setItemAsync(PENDING_ITEM, stored);
+    setPendingNewNetwork(undefined);
+    return oldKey;
+  }
+
+  /** Make SecureStore throw for `item` on its next `times` calls of `method`. */
+  function failNext(method: 'getItemAsync' | 'setItemAsync' | 'deleteItemAsync', item: string, times = 1) {
+    const real = secureStoreMock[method] as (...args: unknown[]) => Promise<unknown>;
+    let left = times;
+    return vi.spyOn(secureStoreMock, method).mockImplementation((async (key: string, ...rest: unknown[]) => {
+      if (key === item && left > 0) {
+        left -= 1;
+        throw new Error('Keystore busy');
+      }
+      return real(key, ...rest);
+    }) as never);
+  }
+
+  it('clears the previous keys at the next launch before any key is answered, and never again', async () => {
+    // A record without the mark (as an interrupted setup or an earlier build leaves it) counts as not cleared.
+    const oldKey = await killedSetup(JSON.stringify(OPERATION));
+    const first = launch();
+    const response = await first.ask();
+    first.cleanup();
+    expect(response.newNetwork).toEqual(OPERATION);
+    expect(response.key).toBeTruthy();
+    expect(response.key).not.toBe(oldKey);
+    expect(JSON.parse((await secureStoreMock.getItemAsync(PENDING_ITEM))!)).toMatchObject({ keysCleared: true });
+
+    // Killed again after the new network's secret was minted, before the launcher acknowledged it.
+    setPendingNewNetwork(undefined);
+    const second = launch();
+    const again = await second.ask();
+    second.cleanup();
+    expect(again.newNetwork).toEqual(OPERATION);
+    expect(again.key).toBe(response.key);
+  });
+
+  it('clears once when the host screen registers again while the clear runs', async () => {
+    await killedSetup(JSON.stringify(OPERATION));
+    const realDelete = secureStoreMock.deleteItemAsync;
+    let secretDeletes = 0;
+    const deleteSpy = vi.spyOn(secureStoreMock, 'deleteItemAsync').mockImplementation(async (key: string) => {
+      if (key === DEVICE_SECRET_ITEM) {
+        secretDeletes += 1;
+      }
+      return realDelete(key);
+    });
+    const before = launch();
+    const after = launch();
+    let answers;
+    try {
+      answers = await Promise.all([before.ask(), after.ask()]);
+    } finally {
+      deleteSpy.mockRestore();
+      before.cleanup();
+      after.cleanup();
+    }
+    expect(secretDeletes).toBe(1);
+    expect(answers[0]!.key).toBeTruthy();
+    expect(answers[1]!.key).toBe(answers[0]!.key);
+  });
+
+  it('answers no key while that clear fails, and goes on once it works', async () => {
+    const oldKey = await killedSetup(JSON.stringify({ ...OPERATION, keysCleared: false }));
+    const host = launch();
+    const spy = failNext('deleteItemAsync', DEVICE_SECRET_ITEM);
+    let locked;
+    try {
+      locked = await host.ask();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(locked).toEqual({ mode: 'error', requestId: 'r0' });
+    expect(JSON.parse((await secureStoreMock.getItemAsync(PENDING_ITEM))!)).toMatchObject({ keysCleared: false });
+
+    const retried = await host.ask();
+    host.cleanup();
+    expect(retried.newNetwork).toEqual(OPERATION);
+    expect(retried.key).toBeTruthy();
+    expect(retried.key).not.toBe(oldKey);
+  });
+
+  it('answers no key while the operation cannot be stored again as cleared', async () => {
+    await killedSetup(JSON.stringify({ ...OPERATION, keysCleared: false }));
+    const host = launch();
+    const spy = failNext('setItemAsync', PENDING_ITEM);
+    let locked;
+    try {
+      locked = await host.ask();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(locked).toEqual({ mode: 'error', requestId: 'r0' });
+    // Nothing was minted, so clearing again on the retry is safe.
+    expect(await secureStoreMock.getItemAsync(DEVICE_SECRET_ITEM)).toBeNull();
+    const retried = await host.ask();
+    host.cleanup();
+    expect(retried.newNetwork).toEqual(OPERATION);
+    expect(JSON.parse((await secureStoreMock.getItemAsync(PENDING_ITEM))!)).toMatchObject({ keysCleared: true });
+  });
+
+  it('marks the stored operation cleared once setup has cleared the keys', async () => {
+    await prepareNewNetwork({ preset: 'private', nodeName: 'Camp', connection: 'wifi' }, 'en');
+    expect(JSON.parse((await secureStoreMock.getItemAsync(PENDING_ITEM))!)).toMatchObject({ keysCleared: true });
+  });
+
+  it('puts the previous network back when setup cannot mark the operation cleared', async () => {
+    await setDbEncryptionMode('persistent');
+    const oldKey = (await resolveDbKey('persistent')).key;
+    const realSet = secureStoreMock.setItemAsync;
+    const setSpy = vi.spyOn(secureStoreMock, 'setItemAsync').mockImplementation(async (key: string, value: string) => {
+      if (key === PENDING_ITEM && value.includes('"keysCleared":true')) {
+        throw new Error('Keystore busy');
+      }
+      return realSet(key, value);
+    });
+    let result;
+    try {
+      result = await prepareNewNetwork({ preset: 'private', nodeName: 'Camp', connection: 'wifi' }, 'en');
+    } finally {
+      setSpy.mockRestore();
+    }
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining(PENDING_ITEM) });
+    expect((await resolveDbKey('persistent')).key).toBe(oldKey);
+    expect(await secureStoreMock.getItemAsync(PENDING_ITEM)).toBeNull();
+  });
+
+  it('keeps a stored operation it cannot read, answers no key, and sends it once it can be read', async () => {
+    await secureStoreMock.setItemAsync(PENDING_ITEM, JSON.stringify({ ...OPERATION, keysCleared: true }));
+    const host = launch();
+    const spy = failNext('getItemAsync', PENDING_ITEM);
+    let locked;
+    try {
+      locked = await host.ask();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(locked).toEqual({ mode: 'error', requestId: 'r0' });
+    expect(await secureStoreMock.getItemAsync(PENDING_ITEM)).not.toBeNull();
+    expect((await host.ask()).newNetwork).toEqual(OPERATION);
+    host.cleanup();
+  });
+
+  it("offers to continue when the stored operation can't be read", async () => {
+    await secureStoreMock.setItemAsync(PENDING_ITEM, JSON.stringify({ ...OPERATION, keysCleared: true }));
+    const spy = failNext('getItemAsync', PENDING_ITEM);
+    try {
+      expect(await detectPreviousNetwork()).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await secureStoreMock.getItemAsync(PENDING_ITEM)).not.toBeNull();
+  });
+
+  it("changes nothing when an earlier stored operation can't be read", async () => {
+    await setDbEncryptionMode('persistent');
+    const oldKey = (await resolveDbKey('persistent')).key;
+    files.set(HINT, 'persistent');
+    const earlier = JSON.stringify({ ...OPERATION, keysCleared: true });
+    await secureStoreMock.setItemAsync(PENDING_ITEM, earlier);
+    const spy = failNext('getItemAsync', PENDING_ITEM);
+    let result;
+    try {
+      result = await prepareNewNetwork({ preset: 'private', nodeName: 'Camp', connection: 'wifi' }, 'en');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining(PENDING_ITEM) });
+    expect(await getDbEncryptionMode()).toBe('persistent');
+    expect(files.get(HINT)).toBe('persistent');
+    expect((await resolveDbKey('persistent')).key).toBe(oldKey);
+    expect(await secureStoreMock.getItemAsync(PENDING_ITEM)).toBe(earlier);
   });
 });

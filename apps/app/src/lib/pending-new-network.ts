@@ -6,10 +6,22 @@
  * Stored before the previous network's keys are cleared, removed once the launcher acknowledges it, and
  * replaced by a newer one; a launch loads it before answering the launcher's first key request and sends it
  * again under the same id, which the launcher applies once (a repeat is a no-op).
+ *
+ * The stored copy also says whether setup finished clearing the previous network's device keys
+ * (`keysCleared`). Setup stores it as not cleared, clears the keys, then stores it again as cleared. A launch
+ * that finds it not cleared (the app was killed in between) runs the clear itself before any key is
+ * resolved, so the new network is never keyed by the previous network's device secret. Once it reads
+ * cleared, no launch clears again: from then on the device secret may be the new network's own.
  */
 import * as SecureStore from 'expo-secure-store';
 
 export type NewNetworkOperation = { id: string; config: Record<string, unknown> };
+
+/** The stored operation, and whether its setup finished clearing the previous network's device keys. */
+export type StoredNewNetwork = { operation: NewNetworkOperation; keysCleared: boolean };
+
+/** What {@link loadPendingNewNetwork} gives when SecureStore throws on the read: nothing is known. */
+export const PENDING_NEW_NETWORK_UNREADABLE = 'unreadable' as const;
 
 /**
  * The SecureStore item. The configuration can hold a single-use sync link code (a "Join another LOAM network"
@@ -22,11 +34,19 @@ const OPERATION_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 /** Parse the stored operation; anything malformed counts as none. */
 export function parseNewNetworkOperation(value: string | null | undefined): NewNetworkOperation | undefined {
+  return parseStoredNewNetwork(value)?.operation;
+}
+
+/**
+ * Parse the stored operation with its key-clear mark; anything malformed counts as none. Only an explicit
+ * `keysCleared: true` counts as cleared, so a record without the mark makes the launch clear the keys.
+ */
+export function parseStoredNewNetwork(value: string | null | undefined): StoredNewNetwork | undefined {
   if (!value) {
     return undefined;
   }
   try {
-    const raw = JSON.parse(value) as { id?: unknown; config?: unknown } | null;
+    const raw = JSON.parse(value) as { id?: unknown; config?: unknown; keysCleared?: unknown } | null;
     if (
       raw &&
       typeof raw.id === 'string' &&
@@ -35,7 +55,10 @@ export function parseNewNetworkOperation(value: string | null | undefined): NewN
       typeof raw.config === 'object' &&
       !Array.isArray(raw.config)
     ) {
-      return { id: raw.id, config: raw.config as Record<string, unknown> };
+      return {
+        operation: { id: raw.id, config: raw.config as Record<string, unknown> },
+        keysCleared: raw.keysCleared === true,
+      };
     }
   } catch {
     // Not JSON: treat as none.
@@ -43,9 +66,9 @@ export function parseNewNetworkOperation(value: string | null | undefined): NewN
   return undefined;
 }
 
-/** The text {@link parseNewNetworkOperation} reads back. */
-export function serializeNewNetworkOperation(operation: NewNetworkOperation): string {
-  return JSON.stringify({ id: operation.id, config: operation.config });
+/** The text {@link parseStoredNewNetwork} reads back. */
+export function serializeNewNetworkOperation(operation: NewNetworkOperation, keysCleared: boolean): string {
+  return JSON.stringify({ id: operation.id, config: operation.config, keysCleared });
 }
 
 /**
@@ -82,30 +105,35 @@ export async function writePendingNewNetworkItem(value: string | null): Promise<
   }
 }
 
-/** The item as stored, for setup to put back if preparing fails. An unreadable item reads as none. */
-export async function readPendingNewNetworkItem(): Promise<string | null> {
+/**
+ * The item as stored, for setup to put back if preparing fails (`value` null when there is none).
+ * Undefined when SecureStore throws on the read: setup then stops before changing anything, since a
+ * rollback could otherwise delete an operation it never read.
+ */
+export async function readPendingNewNetworkItem(): Promise<{ value: string | null } | undefined> {
   try {
-    return await SecureStore.getItemAsync(PENDING_NEW_NETWORK_ITEM);
+    return { value: await SecureStore.getItemAsync(PENDING_NEW_NETWORK_ITEM) };
   } catch {
-    return null;
+    return undefined;
   }
 }
 
 /**
- * The stored operation, if a valid one is there. A corrupt or unreadable item counts as none and is removed
- * (best effort), so it can't block a launch: setup then behaves as it did before the item existed.
+ * The stored operation, if a valid one is there. A malformed item can never be applied, so it counts as none
+ * and is removed (best effort). A read that throws may be passing, and by then setup may already have
+ * cleared the previous network's keys, so the item is kept and the answer is
+ * {@link PENDING_NEW_NETWORK_UNREADABLE}: the caller must not go on as if nothing were stored.
  */
-export async function loadPendingNewNetwork(): Promise<NewNetworkOperation | undefined> {
+export async function loadPendingNewNetwork(): Promise<StoredNewNetwork | undefined | typeof PENDING_NEW_NETWORK_UNREADABLE> {
   let value: string | null;
   try {
     value = await SecureStore.getItemAsync(PENDING_NEW_NETWORK_ITEM);
   } catch {
-    await writePendingNewNetworkItem(null);
-    return undefined;
+    return PENDING_NEW_NETWORK_UNREADABLE;
   }
-  const operation = parseNewNetworkOperation(value);
-  if (value !== null && !operation) {
+  const stored = parseStoredNewNetwork(value);
+  if (value !== null && !stored) {
     await writePendingNewNetworkItem(null);
   }
-  return operation;
+  return stored;
 }

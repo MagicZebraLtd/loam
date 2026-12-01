@@ -69,7 +69,7 @@ import {
 } from '@/lib/host-injection';
 import {
   mayRebootstrapAfterWipe,
-  resetScreenReportsBootError,
+  noteStatusForResetScreen,
   wipeKeyClearStateAfter,
   wipeRestartKind,
   type ResetScreenPhase,
@@ -328,6 +328,10 @@ function HostScreen() {
   // Where the host menu's reset stands (EmergencyResetOverlay `onPhaseChange`), read by `onStatus`. A ref: the
   // bridge listener outlives the render that made it.
   const resetPhaseRef = useRef<ResetScreenPhase>('idle');
+  // A `kill_switch_wipe_*` boot error the reset screen held back (lib/emergency-reset.ts
+  // `noteStatusForResetScreen`), and the status listener that applies it when that screen closes.
+  const heldResetBootErrorRef = useRef<StatusPayload | undefined>(undefined);
+  const onStatusRef = useRef<((payload: StatusPayload) => void) | undefined>(undefined);
   // Whether the on-device LLM model manager overlay (docs/06) is open.
   const [modelManagerOpen, setModelManagerOpen] = useState(false);
   // Whether the on-device DB-encryption mode picker overlay (docs/01, docs/21) is open.
@@ -544,6 +548,18 @@ function HostScreen() {
     }, STARTUP_TIMEOUT_MS);
 
     const onStatus = (payload: StatusPayload) => {
+      // A reset run from the host menu that couldn't verify its erase: its own screen reports the result,
+      // with the right words for a journaled or unjournaled wipe and its Close, so it stays up.
+      const noted = noteStatusForResetScreen(
+        heldResetBootErrorRef.current,
+        payload ?? {},
+        nodeStatus === 'ready',
+        resetPhaseRef.current,
+      );
+      heldResetBootErrorRef.current = noted.held;
+      if (noted.holdBack) {
+        return;
+      }
       if (payload?.status === 'ready') {
         clearTimeout(startupTimeout);
         nodeStatus = 'ready';
@@ -604,11 +620,6 @@ function HostScreen() {
           setNoticeDismissed(false);
         }
       } else if (payload?.status === 'error') {
-        // A reset run from the host menu that couldn't verify its erase: its own screen reports the result,
-        // with the right words for a journaled or unjournaled wipe and its Close, so it stays up.
-        if (resetScreenReportsBootError(nodeStatus === 'ready', resetPhaseRef.current, payload.code)) {
-          return;
-        }
         clearTimeout(startupTimeout);
         nodeStatus = 'error';
         setStatus('error');
@@ -692,6 +703,7 @@ function HostScreen() {
     };
 
     nodejs.channel.addListener('loam-status', onStatus);
+    onStatusRef.current = onStatus;
     nodejs.channel.addListener('loam-hostinfo', onHostInfo);
     nodejs.channel.addListener('loam-wipe-restart', onWipeRestart);
     // A new message for the host phone's own person (the server's `__loamNotifyHost`, via main.js): an
@@ -732,6 +744,7 @@ function HostScreen() {
 
     return () => {
       clearTimeout(startupTimeout);
+      onStatusRef.current = undefined;
       nodejs.channel.removeAllListeners('loam-status');
       nodejs.channel.removeAllListeners('loam-hostinfo');
       nodejs.channel.removeAllListeners('loam-wipe-restart');
@@ -1478,6 +1491,12 @@ function HostScreen() {
             // Closed without a reset under way: a later `kill_switch_wipe_*` error is no longer this screen's.
             resetPhaseRef.current = 'idle';
             setResetOpen(false);
+            // One it held back (a reset that failed or got no answer left the node locked): show it now.
+            const held = heldResetBootErrorRef.current;
+            heldResetBootErrorRef.current = undefined;
+            if (held) {
+              onStatusRef.current?.(held);
+            }
           }}
           visible={resetOpen}
           keyClearError={wipeClearFailure}
