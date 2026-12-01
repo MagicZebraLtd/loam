@@ -544,6 +544,86 @@ describe('a setup killed between storing the new network and clearing the previo
     expect(await secureStoreMock.getItemAsync(PENDING_ITEM)).toBeNull();
   });
 
+  /**
+   * SecureStore as it is when the cleared mark lands but its read-back throws, so setup can't tell whether
+   * it landed. `markAtKeyRestore` collects what the stored operation read as each time the device secret
+   * was written back; `refuseDowngrade` also makes the write back to not cleared fail.
+   */
+  function clearedMarkLandsUnproven(options: { refuseDowngrade?: boolean } = {}) {
+    const realSet = secureStoreMock.setItemAsync;
+    const realGet = secureStoreMock.getItemAsync;
+    const markAtKeyRestore: unknown[] = [];
+    let landed = false;
+    let failNextRead = false;
+    const setSpy = vi.spyOn(secureStoreMock, 'setItemAsync').mockImplementation(async (key: string, value: string) => {
+      if (key === PENDING_ITEM && value.includes('"keysCleared":true')) {
+        landed = true;
+        failNextRead = true;
+      } else if (key === PENDING_ITEM && landed && options.refuseDowngrade) {
+        throw new Error('Keystore busy');
+      }
+      if (key === DEVICE_SECRET_ITEM) {
+        markAtKeyRestore.push(JSON.parse((await realGet(PENDING_ITEM)) ?? '{}').keysCleared);
+      }
+      return realSet(key, value);
+    });
+    const getSpy = vi.spyOn(secureStoreMock, 'getItemAsync').mockImplementation(async (key: string) => {
+      if (key === PENDING_ITEM && failNextRead) {
+        failNextRead = false;
+        throw new Error('Keystore busy');
+      }
+      return realGet(key);
+    });
+    return {
+      markAtKeyRestore,
+      restore() {
+        setSpy.mockRestore();
+        getSpy.mockRestore();
+      },
+    };
+  }
+
+  it('takes the cleared mark back before the previous key when it cannot tell whether the mark landed', async () => {
+    await setDbEncryptionMode('persistent');
+    const oldKey = (await resolveDbKey('persistent')).key;
+    const store = clearedMarkLandsUnproven();
+    let result;
+    try {
+      result = await prepareNewNetwork({ preset: 'private', nodeName: 'Camp', connection: 'wifi' }, 'en');
+    } finally {
+      store.restore();
+    }
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining(PENDING_ITEM) });
+    // The app can be killed right after the key is back: a launch must not find the cleared mark beside it.
+    expect(store.markAtKeyRestore).toEqual([false]);
+    expect((await resolveDbKey('persistent')).key).toBe(oldKey);
+    expect(await secureStoreMock.getItemAsync(PENDING_ITEM)).toBeNull();
+  });
+
+  it('leaves the previous key cleared when it cannot take the mark back, and the next launch starts the new network', async () => {
+    await setDbEncryptionMode('persistent');
+    const oldKey = (await resolveDbKey('persistent')).key;
+    const store = clearedMarkLandsUnproven({ refuseDowngrade: true });
+    let result;
+    try {
+      result = await prepareNewNetwork({ preset: 'community', nodeName: 'Camp', connection: 'wifi' }, 'en');
+    } finally {
+      store.restore();
+    }
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining(PENDING_ITEM) });
+    expect(store.markAtKeyRestore).toEqual([]);
+    expect(await secureStoreMock.getItemAsync(DEVICE_SECRET_ITEM)).toBeNull();
+    const stored = JSON.parse((await secureStoreMock.getItemAsync(PENDING_ITEM))!);
+    expect(stored).toMatchObject({ keysCleared: true });
+
+    const host = launch();
+    const response = await host.ask();
+    host.cleanup();
+    expect(response.newNetwork).toMatchObject({ id: stored.id });
+    expect(response.key).toBeTruthy();
+    expect(response.key).not.toBe(oldKey);
+  });
+
   it('keeps a stored operation it cannot read, answers no key, and sends it once it can be read', async () => {
     await secureStoreMock.setItemAsync(PENDING_ITEM, JSON.stringify({ ...OPERATION, keysCleared: true }));
     const host = launch();

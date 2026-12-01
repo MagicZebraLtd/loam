@@ -400,7 +400,9 @@ an Emergency Reset's close removes it with the setup record. The stored copy als
 finished clearing the previous network's keys (`keysCleared`: stored as not cleared, then the clear, then
 stored again as cleared). A launch that finds it not cleared, because the app was killed in between, runs
 the clear itself before any key is answered (`restorePendingNewNetwork`, `src/lib/db-encryption.ts`), so
-the new network is never keyed by the previous network's device secret. If the stored copy can't be read,
+the new network is never keyed by the previous network's device secret. A setup that fails after the clear
+puts the previous keys back only once the stored copy reads as not cleared again; if it can't prove that,
+it undoes nothing more and the next launch starts the new network. If the stored copy can't be read,
 or that clear fails, no key is answered and the launcher locks with Retry; nothing is deleted. main.js applies it through `new-network.js`
 `applyNewNetwork` before the boot decision reads the folder: durably write a `.loam-setup-pending` marker
 naming the operation, empty the folder (keeping the marker and the mode hint, which already holds the

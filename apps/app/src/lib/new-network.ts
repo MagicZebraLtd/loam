@@ -152,8 +152,25 @@ export async function prepareNewNetwork(record: SetupRecord, locale: AppLocale):
   const operation = createNewNetworkOperation(
     presetConfig(record.preset, record.nodeName, locale, record.connection === 'join' ? record.peer : undefined),
   );
-  /** Undo everything done so far; the error says whether the previous network was fully put back. */
-  const rollBack = async (error: string, keysTouched: boolean, operationStored: boolean): Promise<PrepareResult> => {
+  /**
+   * Undo everything done so far; the error says whether the previous network was fully put back.
+   * `markMayHaveLanded`: the write of the cleared mark wasn't proven either way, so the stored operation may
+   * read as cleared.
+   */
+  const rollBack = async (
+    error: string,
+    keysTouched: boolean,
+    operationStored: boolean,
+    markMayHaveLanded = false,
+  ): Promise<PrepareResult> => {
+    // A launch that found the cleared mark beside the restored keys would clear nothing and key the new
+    // network with the previous network's secret (the app can be killed between the two writes below). So
+    // the stored copy goes back to not cleared first: a launch that finds that clears the keys again. If
+    // that can't be proven, nothing more is undone. The keys stay cleared and the mode chosen, which is where
+    // a finished setup leaves them, and the next launch starts the new network.
+    if (markMayHaveLanded && !(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, false)))) {
+      return { ok: false, error: t('newNetwork.rollbackIncomplete', { error }) };
+    }
     const keysBack = keysTouched ? await restoreStoredDbKeys(keys) : true;
     const operationBack = operationStored ? await writePendingNewNetworkItem(storedBefore.value) : true;
     const modeBack = target === current || (await setDbEncryptionMode(current)).ok;
@@ -184,7 +201,7 @@ export async function prepareNewNetwork(record: SetupRecord, locale: AppLocale):
   // Marked cleared before the new network can mint its device secret, so no later launch clears it. If the
   // mark doesn't land, a launch after the mint would delete that secret: undo instead.
   if (!(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, true)))) {
-    return rollBack(t('hostError.secureStore', { error: PENDING_NEW_NETWORK_ITEM }), true, true);
+    return rollBack(t('hostError.secureStore', { error: PENDING_NEW_NETWORK_ITEM }), true, true, true);
   }
   if (current === 'passphrase' && target !== 'passphrase') {
     await clearStoredPassphrase();
