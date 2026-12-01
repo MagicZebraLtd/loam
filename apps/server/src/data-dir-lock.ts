@@ -91,8 +91,11 @@ function heldLock(db: LockDatabase): DataDirLock {
   };
 }
 
-/** SQLITE_BUSY (5) or SQLITE_LOCKED (6): another connection holds the file. Anything else is a real failure. */
+/**
+ * SQLITE_BUSY (5) or SQLITE_LOCKED (6): another connection holds the file. Anything else is a real failure.
+ * The message is checked as well, for a Node version whose `node:sqlite` errors don't carry `errcode`.
+ */
 function isBusy(error: unknown): boolean {
-  const errcode = (error as { errcode?: unknown } | null)?.errcode;
-  return errcode === 5 || errcode === 6;
+  const { errcode, message } = (error ?? {}) as { errcode?: unknown; message?: unknown };
+  return errcode === 5 || errcode === 6 || (typeof message === "string" && /database (table )?is locked/i.test(message));
 }
