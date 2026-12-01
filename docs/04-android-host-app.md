@@ -748,8 +748,8 @@ support it); avoid Android-only Easy Connect for v1.
   the HTTP cache. On older Chromium WebViews, and wherever the site call throws, the origin-level fallback
   (`deleteOrigin`, in `deleteWebOriginData`) targets the IndexedDB message cache;
   the old localStorage token can remain, but the host no longer loads or reads that origin.)
-- WebView needs: `localStorage` and IndexedDB (unless the network is encrypted and the app refuses them), and
-  WebSocket allowed. The host network always requires encryption, so the WebView holds no cookie identity: it
+- WebView needs: `localStorage`, IndexedDB (not used on a network with an encrypted database, where the app
+  keeps no local copy; `localStorage` stays on, see "No persistent copy" below), and WebSocket allowed. The host network always requires encryption, so the WebView holds no cookie identity: it
   is handed the node's transport key and the host token (`window.__loamHostTransportKey`,
   `window.__loamHostDeviceToken`, `src/lib/host-injection.ts`), resumes a bound session with a sealed
   `POST /api/session/resume`, and keeps its identity token in `localStorage`. The WebSocket (`ws://` to 127.0.0.1) works in a WebView, and cleartext HTTP is permitted to

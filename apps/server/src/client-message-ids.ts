@@ -56,7 +56,18 @@ export function createClientMessageIds(now: () => number = () => Date.now()): Cl
   return {
     lookup(authorId, clientMessageId) {
       prune();
-      return entries.get(JSON.stringify([authorId, clientMessageId]))?.messageId;
+      const key = JSON.stringify([authorId, clientMessageId]);
+      const entry = entries.get(key);
+      if (!entry) {
+        return undefined;
+      }
+      // The host's clock can be set back (a Pi has no battery clock), and an entry added after that expires
+      // before the ones in front of it, where the prune above stops. So the entry's own time decides.
+      if (entry.expiresAt <= now()) {
+        drop(key);
+        return undefined;
+      }
+      return entry.messageId;
     },
     remember(authorId, clientMessageId, messageId) {
       prune();

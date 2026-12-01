@@ -127,7 +127,9 @@ Once anyone saves a setting from the admin page or the terminal's Settings scree
 over the file for every key, and a setting cleared there (the retention time, the panic token, the sync
 token, the admin passphrase, the chat service's key, the system prompt) stays cleared although the file
 still gives it. The node logs a warning at start-up naming any such key. From then on, change settings
-where you saved them. A node nobody has saved a setting on keeps reading the file, also after an Emergency
+where you saved them. One block is the other way round: `llm.onDevice`, the Android host's own model
+settings. When `config.json` carries it the file wins, because the app writes its model choice there, and
+an admin's change to it is written into the file. A node nobody has saved a setting on keeps reading the file, also after an Emergency
 Reset on an unencrypted node. A reset on a node encrypted with a passphrase (`--encrypt`) stores the
 settings it had as saved settings, so from then on those win over the file too.
 

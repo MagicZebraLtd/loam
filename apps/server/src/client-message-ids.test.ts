@@ -30,6 +30,17 @@ describe("createClientMessageIds", () => {
     expect(ids.lookup("user.a", "client-id-0000001")).toBeUndefined();
   });
 
+  it("forgets an entry at its own time when the clock was set back before it was added", () => {
+    const { ids, advance } = recordWithClock();
+    ids.remember("user.a", "client-id-0000001", "msg_1");
+    advance(-100_000);
+    ids.remember("user.a", "client-id-0000002", "msg_2");
+    // The second entry is due 100 seconds before the first, which is still in front of it.
+    advance(CLIENT_MESSAGE_ID_TTL_MS);
+    expect(ids.lookup("user.a", "client-id-0000002")).toBeUndefined();
+    expect(ids.lookup("user.a", "client-id-0000001")).toBe("msg_1");
+  });
+
   it("keeps at most 64 per author, dropping that author's oldest and nobody else's", () => {
     const { ids } = recordWithClock();
     ids.remember("user.b", "client-id-of-b-01", "msg_b");

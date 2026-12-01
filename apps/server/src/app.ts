@@ -597,7 +597,11 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
     if (result.token && appConfig.sync.token && appConfig.sync.token !== result.token) {
       ctx.server.log.warn("Linked a peer that uses a different mesh token: set the same token on both nodes to sync");
     }
-    commitAdminConfig(ctx, mergeConfig(appConfig, { sync: { peers, ...(token ? { token } : {}) } }));
+    if (commitAdminConfig(ctx, mergeConfig(appConfig, { sync: { peers, ...(token ? { token } : {}) } })) === "failed") {
+      // Thrown so `useLinkCode` waits before it asks again. The code stays on the peer's entry, and the other
+      // node answers a repeat of a request it already accepted.
+      throw new Error("The linked peer couldn't be stored");
+    }
   }
 
   // Compile-time completeness check: every AppContext member is provided by one of the parts above.

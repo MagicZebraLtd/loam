@@ -400,12 +400,14 @@ function withoutKeyForNewServiceOrigin(current: LoamConfig, next: LoamConfig, up
  * Apply a validated admin config and everything that follows from it: persist, drop peer state a change
  * may have invalidated, setup-code bookkeeping, the bot and mesh identities, and the `configUpdated`
  * broadcast. Shared by `PATCH /api/admin/config` and accepting a sync link request. "failed" (nothing
- * applied) when a launcher-owned `llm.onDevice` edit couldn't reach config.json or the row couldn't be stored.
+ * applied) when a launcher-owned `llm.onDevice` edit couldn't reach config.json or the row couldn't be stored
+ * (config.json's `llm.onDevice` is then put back as it was).
  */
 export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "failed" {
   // Before anything is applied: a launcher-owned `llm.onDevice` edit that can't reach config.json would be
   // reverted at the next boot, so refuse the whole save rather than half-apply it.
-  if (writeThroughLauncherOwnedOnDevice(ctx, ctx.appConfig, next) === "failed") {
+  const onDeviceWrite = writeThroughLauncherOwnedOnDevice(ctx, ctx.appConfig, next);
+  if (onDeviceWrite === "failed") {
     return "failed";
   }
 
@@ -421,6 +423,11 @@ export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "fa
     ctx.store.setConfigValue("config", configRowJson(next));
   } catch (error) {
     ctx.server.log.error({ err: error }, "Couldn't store the settings; nothing was changed");
+    // config.json already holds the new `llm.onDevice` block, and the file wins for that block at the next
+    // start: put the old block back, so a refused save doesn't take effect there either.
+    if (onDeviceWrite === "written" && writeThroughLauncherOwnedOnDevice(ctx, next, ctx.appConfig) !== "written") {
+      ctx.server.log.error("Couldn't put llm.onDevice back in config.json after the failed save; the next start uses the new value");
+    }
     return "failed";
   }
   ctx.appConfig = next;

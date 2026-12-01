@@ -254,7 +254,8 @@ jobs:
         # there if that workflow failed. The attach step above now leaves "Latest" alone; this step sets it
         # only when all twelve files are there, so whichever job runs second does it (the two are serialized
         # by the concurrency group). If one workflow fails, the previous release stays Latest. The same list
-        # is in the other tag workflow's release job. A pre-release is never Latest.
+        # is in the other tag workflow's release job. A pre-release is never Latest. A file counts only once its
+        # upload finished (`uploaded`, not empty): a failed upload can leave the name behind with nothing in it.
         if: ${{ !contains(github.ref_name, '-') }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -266,10 +267,10 @@ jobs:
             LOAM-win-x64.exe LOAM-win-x64.exe.sha256
             LOAM-linux-x64.AppImage LOAM-linux-x64.AppImage.sha256
             LOAM-linux-x64.deb LOAM-linux-x64.deb.sha256"
-          attached=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          attached=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
           for name in $expected; do
             if ! printf '%s\n' "$attached" | grep -qxF "$name"; then
-              echo "Not Latest yet: $name is not attached. The other tag workflow's release job sets it."
+              echo "Not Latest yet: $name is not attached in full. The other tag workflow's release job sets it."
               exit 0
             fi
           done

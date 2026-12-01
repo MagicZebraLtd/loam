@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { User } from "@loam/schema";
 
@@ -95,6 +95,34 @@ describe("an admin edit of llm.onDevice survives a restart when config.json owns
     writeFileSync(join(dataDir, "config.json"), JSON.stringify({ ...file, llm: { onDevice: { ...file.llm.onDevice, enabled: true, model: "qwen" } } }));
     const third = await boot(dataDir);
     expect(await onDevice(third, admin.cookie)).toMatchObject({ enabled: true, model: "qwen" });
+  });
+
+  it("puts config.json back when the settings can't be stored, so the refused edit isn't used at the next start", async () => {
+    const launcherConfig = { node: { name: "Host" }, llm: { onDevice: { enabled: true, model: "gemma", modelPath: "/data/m.gguf" } } };
+    const dataDir = tempDataDir(launcherConfig);
+    const first = await boot(dataDir);
+    const admin = await newSession(first);
+
+    const write = vi.spyOn(first.store, "setConfigValue").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    const refused = await first.server.inject({
+      method: "PATCH",
+      url: "/api/admin/config",
+      headers: { cookie: admin.cookie },
+      payload: { llm: { onDevice: { enabled: false } } },
+    });
+    write.mockRestore();
+    expect(refused.statusCode).toBe(500);
+
+    const file = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8")) as typeof launcherConfig;
+    expect(file.node.name).toBe("Host");
+    expect(file.llm.onDevice).toMatchObject(launcherConfig.llm.onDevice);
+    expect((await onDevice(first, admin.cookie)).enabled).toBe(true);
+    await first.close();
+
+    const second = await boot(dataDir);
+    expect((await onDevice(second, admin.cookie)).enabled).toBe(true);
   });
 
   it("leaves config.json alone when it doesn't carry llm.onDevice (the DB row holds the edit)", async () => {

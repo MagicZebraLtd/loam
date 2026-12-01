@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -303,6 +303,45 @@ describe("a new node using its link code", () => {
     ).json() as { sync: { token?: string; peers: { linkCode?: string }[] } };
     expect(config.sync.token).toBe("mesh-secret-0123456789");
     expect(config.sync.peers[0]!.linkCode).toBeUndefined();
+  });
+
+  it.skipIf(!LAN_ADDRESS)("waits before asking again when the link couldn't be stored", async () => {
+    const existing = await lanNode({ sync: { enabled: false, peers: [], token: "mesh-secret-0123456789" } });
+    const code = await mintCode(existing.app, await sessionCookie(existing.app));
+    const joining = await lanNode({
+      sync: { enabled: true, peers: [{ url: existing.url, transportKey: existing.key, linkCode: code }] },
+    });
+    const cookie = await sessionCookie(joining.app);
+
+    const realFetch = globalThis.fetch;
+    let linkRequests = 0;
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      if (String(input).endsWith("/api/sync/link")) {
+        linkRequests += 1;
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    cleanups.push(() => {
+      globalThis.fetch = realFetch;
+    });
+
+    const store = joining.app.store;
+    const realWrite = store.setConfigValue.bind(store);
+    const write = vi.spyOn(store, "setConfigValue").mockImplementation((key: string, value: string) => {
+      if (key === "config") {
+        throw new Error("disk full");
+      }
+      realWrite(key, value);
+    });
+    await joining.app.server.inject({ method: "POST", url: "/api/admin/sync/run", headers: { cookie } });
+    write.mockRestore();
+    expect(linkRequests).toBe(1);
+    expect((await syncReport(joining.app, cookie)).peers[0]).toMatchObject({ link: "linking" });
+
+    // The store works again, but this round comes inside the retry wait, so the link isn't asked for.
+    await joining.app.server.inject({ method: "POST", url: "/api/admin/sync/run", headers: { cookie } });
+    expect(linkRequests).toBe(1);
+    expect((await syncReport(joining.app, cookie)).peers[0]).toMatchObject({ link: "linking" });
   });
 
   it.skipIf(!LAN_ADDRESS)("leaves two tokenless nodes sharing the token the first link minted", async () => {
