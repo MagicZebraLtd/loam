@@ -9,6 +9,8 @@ import {
   mayRebootstrapAfterWipe,
   requestEmergencyReset,
   resetOutcome,
+  resetScreenReportsBootError,
+  type ResetScreenPhase,
   wipeKeyClearStateAfter,
   wipeRestartKind,
   type WipeKeyClearSteps,
@@ -252,6 +254,49 @@ describe('closeLoamAfterReset (both reset paths)', () => {
       expect(source).not.toMatch(/closeAfterReset\(/);
       expect(source).not.toMatch(/finishWipeKeyClear\(/);
     }
+  });
+});
+
+describe("a reset that couldn't verify its erase reports on its own screen", () => {
+  // Every code the server's kill switch and boot-time resume post (kill-switch.ts, store-lifecycle.ts).
+  const wipeCodes = ['kill_switch_wipe_incomplete', 'kill_switch_wipe_no_marker', 'kill_switch_wipe_resumed'];
+
+  it('keeps the reset screen while the node is ready and the host-menu reset is running or has reported', () => {
+    for (const phase of ['working', 'key-clear', 'incomplete'] as const) {
+      for (const code of wipeCodes) {
+        expect(resetScreenReportsBootError(true, phase, code), `${phase} ${code}`).toBe(true);
+      }
+    }
+  });
+
+  it('shows the boot error screen during a boot (a resumed wipe), and when no reset ran from the host menu', () => {
+    const phases: ResetScreenPhase[] = ['idle', 'working', 'key-clear', 'incomplete', 'failed'];
+    for (const phase of phases) {
+      for (const code of wipeCodes) {
+        expect(resetScreenReportsBootError(false, phase, code), `boot ${phase} ${code}`).toBe(false);
+      }
+    }
+    for (const phase of ['idle', 'failed'] as const) {
+      expect(resetScreenReportsBootError(true, phase, 'kill_switch_wipe_incomplete'), phase).toBe(false);
+    }
+  });
+
+  it('never holds back any other error', () => {
+    for (const code of [undefined, 'db_encryption_locked', 'db_encryption_unreadable', 'boot_timeout', 'kill_switch']) {
+      expect(resetScreenReportsBootError(true, 'working', code), String(code)).toBe(false);
+    }
+  });
+
+  it("is what the host screen's status listener asks, with the phase the reset screen reports", () => {
+    const screen = readFileSync(join(__dirname, '../app/index.tsx'), 'utf8');
+    const overlay = readFileSync(join(__dirname, '../components/emergency-reset.tsx'), 'utf8');
+    expect(screen).toMatch(
+      /payload\?\.status === 'error'\) \{[\s\S]{0,300}?if \(resetScreenReportsBootError\(nodeStatus === 'ready', resetPhaseRef\.current, payload\.code\)\) \{\s*return;\s*\}\s*clearTimeout\(startupTimeout\);/,
+    );
+    expect(screen).toMatch(/onPhaseChange=\{\(phase\) => \{\s*resetPhaseRef\.current = phase;\s*\}\}/);
+    // Every phase change goes through the one setter that reports it.
+    expect(overlay).toMatch(/function setPhase\(next: Phase\): void \{\s*setPhaseState\(next\);\s*onPhaseChange\?\.\(next\.kind\);\s*\}/);
+    expect(overlay.match(/setPhaseState\(/g)).toHaveLength(1);
   });
 });
 

@@ -97,4 +97,13 @@ describe('hasContinuableNetwork', () => {
     expect(hasContinuableNetwork({ database: true, ephemeralMarker: true })).toBe(false);
     expect(hasContinuableNetwork({ database: false, ephemeralMarker: false })).toBe(false);
   });
+
+  it('continues a new network the launcher never applied, whatever the folder still holds', () => {
+    for (const database of [true, false]) {
+      for (const ephemeralMarker of [true, false]) {
+        expect(hasContinuableNetwork({ database, ephemeralMarker, newNetworkQueued: true })).toBe(true);
+      }
+    }
+    expect(hasContinuableNetwork({ database: true, ephemeralMarker: true, newNetworkQueued: false })).toBe(false);
+  });
 });

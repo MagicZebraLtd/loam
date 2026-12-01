@@ -8,16 +8,24 @@ import * as SecureStore from 'expo-secure-store';
 
 import {
   clearStoredDbKeys,
+  createNewNetworkOperation,
   type DbEncryptionMode,
   clearStoredPassphrase,
   DB_ENCRYPTION_MODE_READ_ERROR,
   getDbEncryptionMode,
+  queueNewNetworkOperation,
   restoreStoredDbKeys,
   setDbEncryptionMode,
   snapshotStoredDbKeys,
-  setPendingNewNetwork,
 } from '@/lib/db-encryption';
 import { t, type AppLocale } from '@/lib/i18n';
+import {
+  loadPendingNewNetwork,
+  PENDING_NEW_NETWORK_ITEM,
+  readPendingNewNetworkItem,
+  serializeNewNetworkOperation,
+  writePendingNewNetworkItem,
+} from '@/lib/pending-new-network';
 import {
   hasContinuableNetwork,
   parseSetupRecord,
@@ -44,13 +52,15 @@ async function exists(uri: string, ifUnknown: boolean): Promise<boolean> {
  * Whether a previous network can be continued (see `hasContinuableNetwork`). Every unknown errs towards
  * "there's a network to keep": an unreadable database counts as present, and an unreadable ephemeral marker
  * as absent, so a read failure can never make setup offer to start over without the hold-to-erase step.
+ * A stored new network the launcher hasn't applied yet also counts: Continue sends it again.
  */
 export async function detectPreviousNetwork(): Promise<boolean> {
-  const [database, ephemeralMarker] = await Promise.all([
+  const [database, ephemeralMarker, newNetwork] = await Promise.all([
     exists(`${DATA_DIR}loam.db`, true),
     exists(`${DATA_DIR}.loam-db-ephemeral`, false),
+    loadPendingNewNetwork(),
   ]);
-  return hasContinuableNetwork({ database, ephemeralMarker });
+  return hasContinuableNetwork({ database, ephemeralMarker, newNetworkQueued: newNetwork !== undefined });
 }
 
 /**
@@ -84,9 +94,14 @@ export function saveSetupRecord(record: SetupRecord): Promise<void> {
   return SecureStore.setItemAsync(SETUP_RECORD_ITEM, JSON.stringify(record)).catch(() => undefined);
 }
 
-/** Forget the setup record (an Emergency Reset erased the network it describes). Never rejects. */
-export function clearSetupRecord(): Promise<void> {
-  return SecureStore.deleteItemAsync(SETUP_RECORD_ITEM).catch(() => undefined);
+/**
+ * Forget the setup record, and any new network still stored for the launcher (an Emergency Reset erased the
+ * network they describe; a stored operation left behind would be sent again at the next launch and recreate
+ * it, under its old name). Never rejects.
+ */
+export async function clearSetupRecord(): Promise<void> {
+  await SecureStore.deleteItemAsync(SETUP_RECORD_ITEM).catch(() => undefined);
+  await writePendingNewNetworkItem(null);
 }
 
 export type PrepareResult = { ok: true } | { ok: false; error: string };
@@ -95,7 +110,9 @@ export type PrepareResult = { ok: true } | { ok: false; error: string };
  * Get everything ready for a new network, before the server starts: set the preset's storage mode, record
  * it for the launcher, forget the previous network's device keys (so anything of it left on flash stays
  * unreadable, and a new passphrase network derives a new key even from the same passphrase), and queue the
- * starting configuration, which also tells the launcher to empty the data folder first. A passphrase
+ * starting configuration, which also tells the launcher to empty the data folder first. The configuration is
+ * stored (pending-new-network.ts) before the keys are cleared, so a kill before the launcher applies it
+ * doesn't lose it; a failure to store it stops here, before anything that can't be undone. A passphrase
  * network chosen through "Choose every setting myself" keeps its passphrase (it is asked for at start-up
  * anyway; `clearStoredDbKeys` never touches it).
  *
@@ -118,12 +135,19 @@ export async function prepareNewNetwork(record: SetupRecord, locale: AppLocale):
   if (!keys) {
     return { ok: false, error: t('newNetwork.readKeysFailed') };
   }
+  // An operation an earlier, unapplied setup stored: put back if this one fails, since that setup already
+  // cleared the keys of the network before it.
+  const storedBefore = await readPendingNewNetworkItem();
+  const operation = createNewNetworkOperation(
+    presetConfig(record.preset, record.nodeName, locale, record.connection === 'join' ? record.peer : undefined),
+  );
   /** Undo everything done so far; the error says whether the previous network was fully put back. */
-  const rollBack = async (error: string, keysTouched: boolean): Promise<PrepareResult> => {
+  const rollBack = async (error: string, keysTouched: boolean, operationStored: boolean): Promise<PrepareResult> => {
     const keysBack = keysTouched ? await restoreStoredDbKeys(keys) : true;
+    const operationBack = operationStored ? await writePendingNewNetworkItem(storedBefore) : true;
     const modeBack = target === current || (await setDbEncryptionMode(current)).ok;
     const hintBack = await writeModeHint(current);
-    return keysBack && modeBack && hintBack
+    return keysBack && operationBack && modeBack && hintBack
       ? { ok: false, error }
       : { ok: false, error: t('newNetwork.rollbackIncomplete', { error }) };
   };
@@ -134,15 +158,20 @@ export async function prepareNewNetwork(record: SetupRecord, locale: AppLocale):
     }
   }
   if (!(await writeModeHint(target))) {
-    return rollBack(t('newNetwork.saveHintFailed'), false);
+    return rollBack(t('newNetwork.saveHintFailed'), false, false);
+  }
+  // Stored before the first step that can't be undone: from the key clear on, the previous network can't be
+  // opened, so a launch after the app is killed must still find this operation and send it again.
+  if (!(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation)))) {
+    return rollBack(t('hostError.secureStore', { error: PENDING_NEW_NETWORK_ITEM }), false, true);
   }
   const cleared = await clearStoredDbKeys();
   if (!cleared.ok) {
-    return rollBack(cleared.error ?? t('newNetwork.clearKeysFailed'), true);
+    return rollBack(cleared.error ?? t('newNetwork.clearKeysFailed'), true, true);
   }
   if (current === 'passphrase' && target !== 'passphrase') {
     await clearStoredPassphrase();
   }
-  setPendingNewNetwork(presetConfig(record.preset, record.nodeName, locale, record.connection === 'join' ? record.peer : undefined));
+  queueNewNetworkOperation(operation);
   return { ok: true };
 }

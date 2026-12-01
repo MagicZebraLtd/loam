@@ -69,8 +69,10 @@ import {
 } from '@/lib/host-injection';
 import {
   mayRebootstrapAfterWipe,
+  resetScreenReportsBootError,
   wipeKeyClearStateAfter,
   wipeRestartKind,
+  type ResetScreenPhase,
   type WipeKeyClearKind,
   type WipeKeyClearState,
 } from '@/lib/emergency-reset';
@@ -323,6 +325,9 @@ function HostScreen() {
   const [shareOpen, setShareOpen] = useState(() => afterSetup.openShare);
   const [initialPath] = useState(() => afterSetup.path);
   const [resetOpen, setResetOpen] = useState(false);
+  // Where the host menu's reset stands (EmergencyResetOverlay `onPhaseChange`), read by `onStatus`. A ref: the
+  // bridge listener outlives the render that made it.
+  const resetPhaseRef = useRef<ResetScreenPhase>('idle');
   // Whether the on-device LLM model manager overlay (docs/06) is open.
   const [modelManagerOpen, setModelManagerOpen] = useState(false);
   // Whether the on-device DB-encryption mode picker overlay (docs/01, docs/21) is open.
@@ -599,6 +604,11 @@ function HostScreen() {
           setNoticeDismissed(false);
         }
       } else if (payload?.status === 'error') {
+        // A reset run from the host menu that couldn't verify its erase: its own screen reports the result,
+        // with the right words for a journaled or unjournaled wipe and its Close, so it stays up.
+        if (resetScreenReportsBootError(nodeStatus === 'ready', resetPhaseRef.current, payload.code)) {
+          return;
+        }
         clearTimeout(startupTimeout);
         nodeStatus = 'error';
         setStatus('error');
@@ -1334,9 +1344,10 @@ function HostScreen() {
               transportKeyFragment,
               noLocalCache: hostNoLocalCache,
             })}
-            // The LOAM client relies on the loam_session cookie, localStorage, IndexedDB (unless refused
-            // above) and a WebSocket — enable them. localStorage holds the identity token and preferences,
-            // no messages, so it stays on for every network. The cleartext 127.0.0.1 origin is allowed by the
+            // The LOAM client relies on localStorage, IndexedDB (unless refused above) and a WebSocket, so
+            // they are enabled. It has no cookie identity here: the host's networks always require encryption,
+            // and the client resumes a bound session with the identity token localStorage holds. localStorage
+            // holds that token and preferences, no messages, so it stays on for every network. The cleartext 127.0.0.1 origin is allowed by the
             // app's network security config (plugins/with-loam-host.js), loopback only.
             javaScriptEnabled
             domStorageEnabled
@@ -1463,11 +1474,18 @@ function HostScreen() {
         <AboutOverlay visible={aboutOpen} onClose={() => setAboutOpen(false)} />
         <EmergencyResetOverlay
           channel={nodejs.channel}
-          onClose={() => setResetOpen(false)}
+          onClose={() => {
+            // Closed without a reset under way: a later `kill_switch_wipe_*` error is no longer this screen's.
+            resetPhaseRef.current = 'idle';
+            setResetOpen(false);
+          }}
           visible={resetOpen}
           keyClearError={wipeClearFailure}
           keyClearBusy={wipeClearBusy}
           onRetryKeyClear={() => void attemptWipeKeyClear()}
+          onPhaseChange={(phase) => {
+            resetPhaseRef.current = phase;
+          }}
         />
       </SafeAreaView>
     );

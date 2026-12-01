@@ -178,6 +178,26 @@ export function mayRebootstrapAfterWipe(state: WipeKeyClearState): boolean {
   return state === 'idle';
 }
 
+/** Where the host menu's reset screen (components/emergency-reset.tsx) stands. */
+export type ResetScreenPhase = 'idle' | 'working' | 'key-clear' | 'incomplete' | 'failed';
+
+/**
+ * Whether a launcher boot error leaves the host screen in place because the reset screen reports it. The
+ * server's kill switch posts a `kill_switch_wipe_*` code (kill-switch.ts `reportBootNotice`) before it answers
+ * the reset run from the host menu, and the reset screen then says what happened, worded by whether the wipe
+ * was journaled, with its own Close. So while the node is ready and that screen's reset is running or has
+ * reported, the boot error screen must not replace it. The same codes during a boot (a resumed wipe), or
+ * after a reset that never ran or got no answer (`failed`), still show the boot error screen.
+ */
+export function resetScreenReportsBootError(nodeReady: boolean, phase: ResetScreenPhase, code: string | undefined): boolean {
+  return (
+    nodeReady &&
+    (phase === 'working' || phase === 'key-clear' || phase === 'incomplete') &&
+    typeof code === 'string' &&
+    code.startsWith('kill_switch_wipe_')
+  );
+}
+
 /** Long enough for an encrypted wipe on a slow phone; the server answers as soon as it's done. */
 const DEFAULT_TIMEOUT_MS = 30_000;
 

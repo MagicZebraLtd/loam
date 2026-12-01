@@ -59,7 +59,12 @@ export function parseSetupRecord(value: string | null | undefined): SetupRecord 
  * Whether there's a previous network worth offering to continue: a database exists, and it wasn't kept
  * under a key that only lived in memory (an ephemeral network can never be reopened; the launcher erases
  * its leftovers at the next boot).
+ *
+ * A new network the host confirmed but the launcher never applied (`newNetworkQueued`: the app was killed
+ * before the launcher marked its folder) is the one to continue, whatever the folder still holds: the
+ * previous network's keys are already gone, and Continue sends the stored operation again, so the launcher
+ * creates the network the host chose. Offering the old one there would boot its configuration instead.
  */
-export function hasContinuableNetwork(files: { database: boolean; ephemeralMarker: boolean }): boolean {
-  return files.database && !files.ephemeralMarker;
+export function hasContinuableNetwork(files: { database: boolean; ephemeralMarker: boolean; newNetworkQueued?: boolean }): boolean {
+  return files.newNetworkQueued === true || (files.database && !files.ephemeralMarker);
 }

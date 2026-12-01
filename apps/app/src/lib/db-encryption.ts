@@ -16,6 +16,13 @@ import * as SecureStore from 'expo-secure-store';
 import { addOwnListener, type BridgeSubscription } from './bridge-listener';
 import { hostErrorText, hostNoResponseText } from './host-errors';
 import { t } from './i18n';
+import {
+  acknowledgesNewNetwork,
+  loadPendingNewNetwork,
+  type NewNetworkOperation,
+  restoredNewNetwork,
+  writePendingNewNetworkItem,
+} from './pending-new-network';
 
 export type DbEncryptionMode = 'off' | 'ephemeral' | 'persistent' | 'passphrase';
 
@@ -614,13 +621,23 @@ export async function resolveDbKey(mode: DbEncryptionMode): Promise<ResolvedDbKe
  * `startNewNetwork`). A response the launcher never received (it timed out waiting) is simply sent again
  * with the next request. The id makes a repeat harmless: once the launcher has created the network it
  * records the id in the folder, and the same operation arriving again never empties it a second time.
+ * Setup also stores it (pending-new-network.ts), so it survives the app being killed before it is applied.
  */
-type NewNetworkOperation = { id: string; config: Record<string, unknown> };
 let pendingNewNetwork: NewNetworkOperation | undefined;
 
 /** Queue a new network for the next boot (a fresh operation id each time), or cancel one with undefined. */
 export function setPendingNewNetwork(config: Record<string, unknown> | undefined): void {
-  pendingNewNetwork = config ? { id: newOperationId(), config } : undefined;
+  pendingNewNetwork = config ? createNewNetworkOperation(config) : undefined;
+}
+
+/** A new network operation under a fresh id, for setup to store before queuing it. */
+export function createNewNetworkOperation(config: Record<string, unknown>): NewNetworkOperation {
+  return { id: newOperationId(), config };
+}
+
+/** Queue an operation setup has already stored (new-network.ts `prepareNewNetwork`). */
+export function queueNewNetworkOperation(operation: NewNetworkOperation): void {
+  pendingNewNetwork = operation;
 }
 
 function newOperationId(): string {
@@ -636,7 +653,7 @@ function newOperationId(): string {
  *   - on `loam-db-key-migrated` from main.js (the server's confirmed-open signal, see
  *     `openInitialStore`'s `reportDbKeyMigrated`), records it (`markPassphraseKeyMigrated`) so future
  *     boots stop offering the legacy passphrase key.
- *   - on `loam-new-network-applied`, stops sending that new-network operation.
+ *   - on `loam-new-network-applied`, stops sending that new-network operation and removes its stored copy.
  *
  * Register this in `index.tsx` alongside the other bridge responders (`registerOnDeviceLlm`,
  * `registerMeshCourier`). Order relative to `nodejs.start()` doesn't matter because main.js REQUESTS
@@ -653,6 +670,12 @@ export function registerDbEncryption(
   channel: BridgeChannel,
   options: { waitBeforeKeyResolve?: () => Promise<void> } = {},
 ): () => void {
+  // A new network stored before the app was last killed, loaded before any key request is answered, so the
+  // launcher gets it again under the same id. Never rejects.
+  const restored = loadPendingNewNetwork().then((stored) => {
+    pendingNewNetwork = restoredNewNetwork(pendingNewNetwork, stored);
+  });
+
   const onRequest = (payload: unknown): void => {
     // Echo main.js's correlation id so a late answer to an already-timed-out
     // request can't be mistaken for the answer to a subsequent one, AND so the candidate this resolve used
@@ -661,6 +684,7 @@ export function registerDbEncryption(
     const requestId = typeof rawId === 'string' ? rawId : undefined;
     void (async () => {
       let response: ResolvedDbKey | { mode: typeof DB_ENCRYPTION_MODE_READ_ERROR };
+      await restored;
       try {
         await options.waitBeforeKeyResolve?.();
       } catch {
@@ -729,12 +753,16 @@ export function registerDbEncryption(
     void markPassphraseKeyMigrated(requestId);
   };
 
-  // The launcher created the new network: stop sending it (only that exact operation; a newer one stays).
+  // The launcher created the new network: stop sending it and forget the stored copy (only that exact
+  // operation; a newer one stays). A delete that fails is harmless: the next launch resends it, and the
+  // launcher acknowledges a repeat without touching the folder.
   const onNewNetworkApplied = (payload: unknown): void => {
-    const id = (payload as { id?: unknown } | undefined)?.id;
-    if (pendingNewNetwork && typeof id === 'string' && id === pendingNewNetwork.id) {
-      pendingNewNetwork = undefined;
-    }
+    void restored.then(() => {
+      if (acknowledgesNewNetwork(pendingNewNetwork, payload)) {
+        pendingNewNetwork = undefined;
+        void writePendingNewNetworkItem(null);
+      }
+    });
   };
 
   channel.addListener('loam-db-key-request', onRequest);
