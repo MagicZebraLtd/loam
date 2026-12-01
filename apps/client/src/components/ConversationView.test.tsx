@@ -172,6 +172,16 @@ describe("ConversationView is scoped per conversation", () => {
     expect(threadComposer().value).toBe("");
   });
 
+  it("passes a thread reply's clientMessageId through to onThreadReply", async () => {
+    const onThreadReply = vi.fn(async () => {});
+    const host = mount(view({ conversation: { kind: "channel", id: "general", threadId: "p1" }, messages: [post("p1")], onThreadReply }));
+    typeInto(host.querySelector<HTMLTextAreaElement>(".thread-panel .composer textarea")!, "a reply");
+    await tick();
+    host.querySelector<HTMLFormElement>(".thread-panel form.composer")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await tick();
+    expect(onThreadReply).toHaveBeenCalledWith("p1", "a reply", undefined, undefined, expect.stringMatching(/^[A-Za-z0-9_-]{22}$/));
+  });
+
   it("keeps the draft while staying in the same conversation (opening a thread doesn't reset it)", async () => {
     const messages = [post("p1")];
     const host = mount(view({ conversation: GENERAL, messages }));

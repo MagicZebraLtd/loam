@@ -1184,6 +1184,14 @@ export const MessageLocationSchema = z
   });
 export type MessageLocation = z.infer<typeof MessageLocationSchema>;
 
+/**
+ * The sender's own id for one attempt at one message (16 to 64 base64url characters). A send retried after
+ * its answer was lost carries the same id, and the node answers with the message the first attempt created
+ * instead of making a second (routes-messages.ts). Request-only, like `assistantDestinationRevision`: the
+ * stored message schemas have no such field, so it is never stored, broadcast or synced.
+ */
+export const ClientMessageIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
+
 export const MessageCreateRequestSchema = z
   .discriminatedUnion("type", [
     z.object({
@@ -1192,6 +1200,7 @@ export const MessageCreateRequestSchema = z
       body: MessageCreateBodySchema,
       attachments: MessageAttachmentsSchema.optional(),
       location: MessageLocationSchema.optional(),
+      clientMessageId: ClientMessageIdSchema.optional(),
     }),
     z.object({
       type: z.literal("channelReply"),
@@ -1200,6 +1209,7 @@ export const MessageCreateRequestSchema = z
       body: MessageCreateBodySchema,
       attachments: MessageAttachmentsSchema.optional(),
       location: MessageLocationSchema.optional(),
+      clientMessageId: ClientMessageIdSchema.optional(),
     }),
     z.object({
       type: z.literal("dm"),
@@ -1213,6 +1223,7 @@ export const MessageCreateRequestSchema = z
        * `DirectMessageSchema` has no such field, so parsing the stored message drops it.
        */
       assistantDestinationRevision: z.string().max(64).optional(),
+      clientMessageId: ClientMessageIdSchema.optional(),
     }),
     z.object({
       type: z.literal("reaction"),

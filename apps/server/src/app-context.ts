@@ -7,6 +7,7 @@ import type { TransportIdentity } from "@loam/crypto";
 import type { AdminBootstrapStrategy, AvatarImageMimeType, Channel, ChannelCreateRequest, ChannelUpdateRequest, LoamConfig, LoamConfigUpdate, Message, MessageCreateRequest, NetworkConfig, StreamEvent, TransportEncryption, User, UserUpdateRequest } from "@loam/schema";
 import type { LoamStore, StoreQuarantine } from "./db.js";
 import type { AdminClaimCodes } from "./admin-links.js";
+import type { ClientMessageIds } from "./client-message-ids.js";
 import type { InviteIssuer } from "./invites.js";
 import type { KillSwitchResult } from "./kill-switch.js";
 import { createLlmLayer } from "./llm.js";
@@ -44,6 +45,9 @@ export type AppContext = {
   linkCodes: LinkCodes;
   /** Outstanding one-time admin claim codes from the host's own screen (admin-links.ts); cleared by the kill switch. */
   adminClaimCodes: AdminClaimCodes;
+  /** Recent sends by their sender's `clientMessageId` (client-message-ids.ts), so a retry isn't posted twice;
+   *  cleared by the kill switch. */
+  clientMessageIds: ClientMessageIds;
   panicAttempts: Map<string, { count: number; resetAt: number }>;
   transportSessions: Map<string, TransportSession>;
   identityTokens: Map<string, string>;

@@ -62,7 +62,7 @@ export interface ConversationViewProps {
   onEdit: (messageId: string, body: string) => Promise<boolean>;
   onLeftChannel: (channelId: string) => void;
   onReact: (messageId: string, reaction: string) => Promise<void>;
-  onSend: (body: string, attachments?: MessageAttachment[], location?: MessageLocation) => Promise<void>;
+  onSend: (body: string, attachments?: MessageAttachment[], location?: MessageLocation, clientMessageId?: string) => Promise<void>;
   /** Block (`true`) or unblock (`false`) a user. Omitted → no block controls. */
   onSetBlocked?: (userId: string, blocked: boolean) => Promise<void>;
   onThreadReply: (
@@ -70,6 +70,7 @@ export interface ConversationViewProps {
     body: string,
     attachments?: MessageAttachment[],
     location?: MessageLocation,
+    clientMessageId?: string,
   ) => Promise<void>;
   onTyping: () => void;
   onUploadAttachment: (file: File) => Promise<MessageAttachment>;
@@ -408,8 +409,8 @@ function ConversationPane({
           onReact={onReact}
           composerDisabledReason={activeChannel?.archived ? t("composer.archived") : undefined}
           readOnly={!!activeChannel?.archived}
-          onReply={(body, attachments, messageLocation) =>
-            onThreadReply(threadParent.id, body, attachments, messageLocation)
+          onReply={(body, attachments, messageLocation, clientMessageId) =>
+            onThreadReply(threadParent.id, body, attachments, messageLocation, clientMessageId)
           }
           onUploadAttachment={allowAttachments ? onUploadAttachment : undefined}
           parent={threadParent}
@@ -774,7 +775,7 @@ interface ThreadPanelProps {
   readOnly?: boolean;
   onEdit: (messageId: string, body: string) => Promise<boolean>;
   onReact: (messageId: string, reaction: string) => Promise<void>;
-  onReply: (body: string, attachments?: MessageAttachment[], location?: MessageLocation) => Promise<void>;
+  onReply: (body: string, attachments?: MessageAttachment[], location?: MessageLocation, clientMessageId?: string) => Promise<void>;
   onUploadAttachment?: (file: File) => Promise<MessageAttachment>;
   parent: Message;
   reactionsByTarget: Map<string, Message[]>;

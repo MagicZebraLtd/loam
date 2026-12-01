@@ -157,6 +157,8 @@ export function createKillSwitch(ctx: AppContext) {
       ctx.awaitingWipeRestart = true;
       ctx.data = { users: [], channels: [], messages: [] };
       ctx.attachmentOwners.clear();
+      // Each entry ties a person to a message they sent.
+      ctx.clientMessageIds.clear();
       ctx.sessions.clear();
       ctx.identityTokens.clear();
       ctx.claimAttempts.clear();
@@ -510,6 +512,7 @@ export function createKillSwitch(ctx: AppContext) {
       }
       // The lockdown ran before the awaits above; clear again for anything a handler already under way added.
       ctx.attachmentOwners.clear();
+      ctx.clientMessageIds.clear();
       ctx.sessions.clear();
       // Drop every secure identity token (docs/20): the DB rows are gone (wipeAll / encrypted file delete),
       // so clear the in-memory mirror too — no wiped identity can be resumed after an emergency reset.

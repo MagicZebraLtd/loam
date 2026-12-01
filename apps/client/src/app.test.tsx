@@ -1172,7 +1172,15 @@ describe("a DM to the assistant names the destination this screen shows (docs/06
 
     await send(host, "a question for the local model");
 
-    expect(posts).toEqual([{ type: "dm", recipientUserId: bot.id, body: "a question for the local model", assistantDestinationRevision: "a".repeat(32) }]);
+    expect(posts).toEqual([
+      {
+        type: "dm",
+        recipientUserId: bot.id,
+        body: "a question for the local model",
+        assistantDestinationRevision: "a".repeat(32),
+        clientMessageId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+      },
+    ]);
     expect(host.querySelector(".connection-error")?.textContent).toContain(
       "The assistant now answers from somewhere else. Check where, then send again.",
     );
@@ -1231,7 +1239,7 @@ describe("a DM to the assistant names the destination this screen shows (docs/06
 
     await send(host, "hello Ada");
 
-    expect(posts).toEqual([{ type: "dm", recipientUserId: ada.id, body: "hello Ada" }]);
+    expect(posts).toEqual([{ type: "dm", recipientUserId: ada.id, body: "hello Ada", clientMessageId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) }]);
     expect(host.querySelector(".connection-error")).toBeNull();
   });
 });

@@ -49,6 +49,7 @@ import type { Runtime } from "./runtime.js";
 import { createStoreLifecycle } from "./store-lifecycle.js";
 import type { AppContext } from "./app-context.js";
 import { createAdminClaimCodes } from "./admin-links.js";
+import { createClientMessageIds } from "./client-message-ids.js";
 import { createHostApi } from "./host-api.js";
 import { createInviteIssuer } from "./invites.js";
 import { createKillSwitch, type KillSwitchResult } from "./kill-switch.js";
@@ -189,6 +190,7 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
   const invites = createInviteIssuer();
   const linkCodes = createLinkCodes();
   const adminClaimCodes = createAdminClaimCodes();
+  const clientMessageIds = createClientMessageIds();
   const panicAttempts = new Map<string, { count: number; resetAt: number }>();
   // The host's static transport keypair (docs/08). Loaded/generated in loadData, persisted in the
   // config table (encrypted at rest when the DB is), rotated by the kill switch. Its public key goes
@@ -400,6 +402,7 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
     invites,
     linkCodes,
     adminClaimCodes,
+    clientMessageIds,
     panicAttempts,
     identityMintCounters,
     maxNewIdentitiesPerWindow,

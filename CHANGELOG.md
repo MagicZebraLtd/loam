@@ -405,6 +405,10 @@ Google Play bundle is `versionCode` 14.
   browser's own text ("Load failed"), on every screen. A send now says the network can't be reached and
   that the message is still in the box, and the other screens say the network can't be reached. Only a
   network whose key really changed asks for a new scan.
+- **Sending again after "can't reach the network" no longer posts the message twice.** At the edge of range
+  a message could arrive while its answer was lost. The app kept the text and reported a failure, and the
+  second try posted a second copy, or with pictures failed with an error about the attachment. Each send now
+  carries its own id, and the node answers a repeat with the message it already has.
 - **Reconnecting no longer stalls after walking out of range.** The two requests that set up a connection
   had no time limit, so one left hanging held up every retry until the browser gave up, which could take
   minutes. They now give up after ten seconds. Picture and file uploads get a minute instead of ten seconds.

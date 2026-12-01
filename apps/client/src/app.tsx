@@ -3006,7 +3006,7 @@ function LoamApp() {
               reaction,
             })
           }
-          onSend={(body, attachments, messageLocation) => {
+          onSend={(body, attachments, messageLocation, clientMessageId) => {
             if (!activeConversation) {
               return Promise.resolve();
             }
@@ -3018,6 +3018,7 @@ function LoamApp() {
                 body,
                 ...(attachments?.length ? { attachments } : {}),
                 ...(messageLocation ? { location: messageLocation } : {}),
+                ...(clientMessageId ? { clientMessageId } : {}),
               });
             }
 
@@ -3030,13 +3031,14 @@ function LoamApp() {
                   body,
                   ...(attachments?.length ? { attachments } : {}),
                   ...(messageLocation ? { location: messageLocation } : {}),
+                  ...(clientMessageId ? { clientMessageId } : {}),
                 },
                 usersById.get(activeConversation.id),
                 config?.networkConfig,
               ),
             );
           }}
-          onThreadReply={(parentMessageId, body, attachments, messageLocation) => {
+          onThreadReply={(parentMessageId, body, attachments, messageLocation, clientMessageId) => {
             if (!activeConversation || activeConversation.kind !== "channel") {
               return Promise.resolve();
             }
@@ -3048,6 +3050,7 @@ function LoamApp() {
               body,
               ...(attachments?.length ? { attachments } : {}),
               ...(messageLocation ? { location: messageLocation } : {}),
+              ...(clientMessageId ? { clientMessageId } : {}),
             });
           }}
           onUploadAttachment={uploadAttachment}

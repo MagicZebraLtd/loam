@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 
 import { t } from "../i18n";
 import { ATTACHMENT_MAX_COUNT } from "../lib/attachments";
-import { readDraft, saveDraft } from "../lib/drafts";
+import { readDraft, readSendAttempt, saveDraft, saveSendAttempt, type SendAttempt, sendAttemptFor } from "../lib/drafts";
 import { requestErrorText } from "../lib/request-errors";
 import { IconAttach, IconClose, IconMapPin, IconSend } from "./icons";
 
@@ -19,7 +19,9 @@ interface MessageComposerProps {
    * the conversation and comes back. Without it the text lives only as long as the composer. */
   draftKey?: string;
   label: string;
-  onSend: (body: string, attachments?: MessageAttachment[], location?: MessageLocation) => Promise<void>;
+  /** `clientMessageId` names this attempt at this content: a retry of the same content after a failed send
+   * repeats it, so the node can answer with a message that did arrive instead of posting it twice. */
+  onSend: (body: string, attachments?: MessageAttachment[], location?: MessageLocation, clientMessageId?: string) => Promise<void>;
   /** Fired (throttled by the caller) as the user types, to emit an ephemeral "typing…" signal. */
   onTyping?: () => void;
   /** When present, the composer offers image attachments (resized on-device before upload). */
@@ -88,6 +90,8 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
   const [locationLat, setLocationLat] = useState("");
   const [locationLng, setLocationLng] = useState("");
   const pendingKeyRef = useRef(0);
+  // The unfinished send attempt when there is no draft key to keep it under (`lib/drafts.ts` otherwise).
+  const attemptRef = useRef<SendAttempt | undefined>(undefined);
   // An upload that resolves after the user moved to another conversation can't land in the new composer:
   // the caller keys the composer by conversation, so the new one is a separate instance, and Preact ignores a
   // state update on an unmounted component (ConversationView.test.tsx covers it).
@@ -224,6 +228,15 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
     setLocationLng("");
   }
 
+  /** Keep (or, with undefined, forget) the unfinished send attempt, beside the draft when there is one. */
+  function keepAttempt(attempt: SendAttempt | undefined): void {
+    if (draftKey) {
+      saveSendAttempt(draftKey, attempt);
+    } else {
+      attemptRef.current = attempt;
+    }
+  }
+
   async function submit(): Promise<void> {
     const sent = value;
     const body = sent.trim();
@@ -234,10 +247,15 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
 
     // Every chip showing now goes with this send (an upload in flight blocks it, so each is sent or failed).
     const sentKeys = new Set(pending.map((entry) => entry.key));
+    // The same content as a send that failed is a retry and keeps its id: that send may have arrived.
+    const content = JSON.stringify([body, readyAttachments.map((attachment) => attachment.id), draftLocation ?? null]);
+    const attempt = sendAttemptFor(draftKey ? readSendAttempt(draftKey) : attemptRef.current, content);
+    keepAttempt(attempt);
     setSending(true);
 
     try {
-      await onSend(body, readyAttachments.length ? readyAttachments : undefined, draftLocation);
+      await onSend(body, readyAttachments.length ? readyAttachments : undefined, draftLocation, attempt.clientMessageId);
+      keepAttempt(undefined);
       // The field stays live while the send is in flight, so remove only what was sent: anything typed
       // after pressing Enter is the start of the next message, not part of this one, and so is a picture
       // pasted or picked meanwhile.
@@ -410,6 +428,10 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
           id={composerId}
           onInput={(event) => {
             setValue(event.currentTarget.value);
+            // Editing the text ends the attempt it was sent under. Otherwise the same words typed again
+            // later (after a send that failed here but arrived) would repeat that attempt's id, and the node
+            // would hand back the earlier message instead of posting the new one.
+            keepAttempt(undefined);
             if (event.currentTarget.value.trim()) {
               onTyping?.();
             }

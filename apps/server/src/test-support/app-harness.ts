@@ -4,7 +4,8 @@
  *
  * Map of the server tests (src/*.test.ts). On this harness:
  *   admin, sessions, http-hardening: bootstrap and claims, config API, profiles; identity minting; headers, logs
- *   channels, messages, content-lifecycle, moderation, attachments: content, rosters, retention, bans, reports
+ *   channels, messages, message-retries, content-lifecycle, moderation, attachments: content, rosters, retention,
+ *     bans, reports
  *   member-safety: copied names and seeds, removed avatar files, moderator scope, mesh records, file names
  *   kill-switch, db-encryption: Emergency Reset and panic; SQLCipher at rest, key handoff, the wipe journal
  *   realtime-privacy, transport, sync, mesh, assistant: socket audiences, transport encryption, sync, mail, LLM
