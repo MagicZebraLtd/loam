@@ -359,6 +359,11 @@ Google Play bundle is `versionCode` 14.
 - **A banned member can't become admin** with an admin link or code. (docs/12)
 - **Android host: LOAM's own screen loads from `127.0.0.1`, never `localhost`,** which another app on the
   phone could answer for. See "Before you update" for what this does to the host's own identity. (docs/04)
+- **`ws` 8.23.1 in the node** (it was 8.22.1), the library every live connection runs on. With the older
+  release a device on the network could send WebSocket pings without pause while reading nothing back, and
+  the node kept an answer to each in memory until it ran out and stopped (GHSA-37g9-w4hg-h9qr, published
+  2026-12-01). LOAM closes a connection that holds more than 1 MiB unsent, but looks only when it next
+  sends that connection something. `ws` now limits the waiting answers itself.
 
 ### Changed
 - **The admin page saves only what you changed.** It sent the whole form, so two admins, or an admin and the
@@ -386,6 +391,12 @@ Google Play bundle is `versionCode` 14.
   reported on 2026-12-01 (GHSA-ghv9-86vm-4v8m, command injection on Windows when a batch file is started
   with crafted arguments). Only the tools that build the Android and desktop apps use it; nothing LOAM ships
   contains it.
+- **Build tools: `tar` 7.5.21** (it was 7.5.22) and **`ws` 7.5.14** for React Native's development tools.
+  Seventeen high-severity advisories against `tar` were published on 2026-12-01 and 2026-12-02. Each needs
+  an archive written to attack the program unpacking it. Their fix is `tar` 8, which has a new interface the
+  build tools can't use yet. `tar` is held at 7.5.21, which four of them don't cover. The audit step lists the
+  other thirteen as accepted, with the reason (`pnpm-workspace.yaml`): the copy it checks belongs to a tool
+  that LOAM's Android build never runs. Nothing LOAM ships contains `tar`.
 
 ### Fixed
 - **A join link opened in a tab that already shows LOAM now joins.** With addresses now ending in `#/…`,

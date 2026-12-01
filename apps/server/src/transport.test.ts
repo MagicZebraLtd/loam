@@ -1443,6 +1443,11 @@ describe("transport encryption WebSocket frames", () => {
     );
     const session = await openTransport08(app);
     await resumeIdentity(app, session, 1);
+    // @fastify/websocket 11.3.7's `injectWS` sends the version header as the number 13, which ws 8.23.1
+    // refuses (a browser sends text). 11.3.8 sends text: this listener can go once the plugin is there.
+    app.server.server.prependListener("upgrade", (request) => {
+      request.headers["sec-websocket-version"] = String(request.headers["sec-websocket-version"]);
+    });
 
     /** Open an encrypted socket from `address` (never answering its challenge) and return its first frame. */
     async function firstFrameFrom(address: string): Promise<string> {
