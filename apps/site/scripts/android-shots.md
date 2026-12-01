@@ -23,8 +23,9 @@ text and saves WebP screenshots scaled to 720 px wide.
 ```bash
 EMU=~/Library/Android/sdk/emulator/emulator ADB=~/Library/Android/sdk/platform-tools/adb
 $EMU -avd Medium_Phone_API_35 -no-window -no-audio -no-boot-anim -no-snapshot &
-$ADB devices                       # note the emulator's serial and export it: every adb call (and
-export ANDROID_SERIAL=emulator-5554  # android.mjs) then reaches only the emulator, never a plugged-in phone
+$ADB devices                         # the emulator's serial: emulator-5554 unless another one is running
+export ANDROID_SERIAL=emulator-5554  # put the serial you saw here. Every adb call, and android.mjs, then
+                                     # reaches only that emulator, never another one or a plugged-in phone
 $ADB wait-for-device
 $ADB shell svc wifi enable         # the emulator's Wi-Fi can be off, and then the status bar has no Wi-Fi icon
 LOAM_ALLOW_DEBUG_SIGNING=1 pnpm --filter app apk --debug-signed && $ADB install -r apps/app/loam-host.apk
