@@ -382,6 +382,10 @@ Google Play bundle is `versionCode` 14.
 - **A release becomes "Latest" on GitHub only when every file is attached.** The Android and desktop
   workflows attach to one release, and the first to finish used to make it Latest, so for up to an hour the
   website's download links for the other platform led nowhere. (docs/25)
+- **Build tools: `cross-spawn` 7.1.2** (it was 7.0.6), which clears the critical advisory `pnpm audit`
+  reported on 2026-12-01 (GHSA-ghv9-86vm-4v8m, command injection on Windows when a batch file is started
+  with crafted arguments). Only the tools that build the Android and desktop apps use it; nothing LOAM ships
+  contains it.
 
 ### Fixed
 - **A join link opened in a tab that already shows LOAM now joins.** With addresses now ending in `#/…`,
