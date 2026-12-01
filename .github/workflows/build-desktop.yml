@@ -485,3 +485,34 @@ jobs:
           # vX.Y.Z-rc.N / -beta.N (check-versions rejects any other suffix) → a GitHub pre-release, so it
           # never becomes "Latest" or the default download.
           prerelease: ${{ contains(github.ref_name, '-') }}
+          # Never "Latest" from here: the step below sets that once both workflows' files are attached.
+          make_latest: false
+
+      - name: Mark the Release as Latest once every file is attached
+        # Both tag workflows attach to one Release, and whichever ended first used to make it "Latest" at
+        # once. Until the other ended (macOS notarization can take an hour) the website's download links
+        # and the apps' update checks pointed at a release without the other platform's files, and stayed
+        # there if that workflow failed. The attach step above now leaves "Latest" alone; this step sets it
+        # only when all twelve files are there, so whichever job runs second does it (the two are serialized
+        # by the concurrency group). If one workflow fails, the previous release stays Latest. The same list
+        # is in the other tag workflow's release job. A pre-release is never Latest.
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          expected="loam-host.apk loam-host.apk.sha256
+            LOAM-mac-arm64.dmg LOAM-mac-arm64.dmg.sha256
+            LOAM-mac-x64.dmg LOAM-mac-x64.dmg.sha256
+            LOAM-win-x64.exe LOAM-win-x64.exe.sha256
+            LOAM-linux-x64.AppImage LOAM-linux-x64.AppImage.sha256
+            LOAM-linux-x64.deb LOAM-linux-x64.deb.sha256"
+          attached=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for name in $expected; do
+            if ! printf '%s\n' "$attached" | grep -qxF "$name"; then
+              echo "Not Latest yet: $name is not attached. The other tag workflow's release job sets it."
+              exit 0
+            fi
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest
+          echo "All twelve files are attached: $TAG is now the Latest release."
