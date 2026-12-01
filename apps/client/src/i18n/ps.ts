@@ -446,6 +446,8 @@ export const ps: Translation = {
   "app.sendInvalidPayload": "د پیغام لېږل ناکام شو: ناسم ځواب.",
   "app.attachmentUnrecognised": "سرور ناپېژندلې ضمیمه راستون کړه.",
   "app.serverUnreachable": "د LOAM سرور ته لاسرسی ونشو.",
+  "app.networkUnreachable": "اوس شبکې ته لاسرسی نشته. LOAM هڅې ته دوام ورکوي.",
+  "app.sendUnreachable": "اوس شبکې ته لاسرسی نشته. ستاسو پیغام لا هم د لیکلو په بکس کې دی. کله چې ونښلېدئ، بیا یې ولېږئ.",
   "app.messagesLoadError": "پیغامونه پورته نشول.",
 
   "gate.deviceWipedTitle": "وسیله پاکه شوه",
@@ -461,7 +463,7 @@ export const ps: Translation = {
   "join.linkCodeOpened": "دا QR کوډ بل LOAM نوډ له دې شبکې سره نښلوي. دا د ګډون کوډ نه دی، نو هیڅ شی ونه نښلول شو. تاسو د غړي په توګه ګډون کړی دی.",
   "gate.connection": "اړیکه: {status}",
   "gate.needsQrTitle": "د خوندي نښلولو لپاره د یوځای کیدو QR سکین کړئ",
-  "gate.needsQrBody": "د دې نوډ سره د خوندي نښلېدو لپاره، د خپل وسیلې سره د یوځای کیدو QR سکین کړئ. د نښلېدو بله خوندي لار نشته.",
+  "gate.needsQrBody": "د نښلېدو لپاره د دې نوډ د یوځای کېدو QR سکن کړئ. په هغه وسیله چې سکن نشي کولی، هغه بشپړ د یوځای کېدو لینک پرانیزئ چې کوربه یې شریکوي، نه یوازې پته.",
 
   "confirm.deleteMessage": "دا پیغام ړنګ کړئ؟ دا بیرته نشي کیدی.",
   "confirm.deleteMessageTitle": "پیغام ړنګ کړئ",

@@ -446,6 +446,8 @@ export const sw: Translation = {
   "app.sendInvalidPayload": "Kutuma ujumbe kumeshindwa: jibu batili.",
   "app.attachmentUnrecognised": "Seva ilirudisha kiambatisho kisichotambulika.",
   "app.serverUnreachable": "Imeshindwa kufikia seva ya LOAM.",
+  "app.networkUnreachable": "Mtandao haufikiki kwa sasa. LOAM inaendelea kujaribu.",
+  "app.sendUnreachable": "Mtandao haufikiki kwa sasa. Ujumbe wako bado uko kwenye kisanduku cha kuandika. Utume tena ukishaunganishwa.",
   "app.messagesLoadError": "Imeshindwa kupakia ujumbe.",
 
   "gate.deviceWipedTitle": "Kifaa kimefutwa",
@@ -461,7 +463,7 @@ export const sw: Translation = {
   "join.linkCodeOpened": "Msimbo huo wa QR huunganisha nodi nyingine ya LOAM na mtandao huu. Si msimbo wa kujiunga, kwa hivyo hakuna kilichounganishwa. Umejiunga kama mwanachama.",
   "gate.connection": "Muunganisho: {status}",
   "gate.needsQrTitle": "Changanua QR ya kujiunga ili kuunganisha kwa usalama",
-  "gate.needsQrBody": "Changanua QR ya kujiunga ya nodi hii kwa kifaa chako ili kuunganisha. Hakuna njia nyingine salama ya kuunganisha.",
+  "gate.needsQrBody": "Changanua QR ya kujiunga ya nodi hii ili kuunganisha. Kwenye kifaa kisichoweza kuchanganua, fungua kiungo kizima cha kujiunga anachoshiriki mwenyeji, si anwani pekee.",
 
   "confirm.deleteMessage": "Futa ujumbe huu? Hili haliwezi kutenduliwa.",
   "confirm.deleteMessageTitle": "Futa ujumbe",

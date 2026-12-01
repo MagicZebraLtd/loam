@@ -380,6 +380,7 @@ function ConversationPane({
         <MessageComposer
           allowLocationSharing={allowLocationSharing}
           disabledReason={composerDisabledReason}
+          draftKey={conversationIdentity(conversation)}
           label={t("conversation.composerLabel", { name: conversation.kind === "channel" ? `#${channelName}` : title })}
           onSend={onSend}
           onTyping={onTyping}
@@ -869,6 +870,7 @@ function ThreadPanel({
       <MessageComposer
         allowLocationSharing={allowLocationSharing}
         disabledReason={composerDisabledReason ?? (timedOut ? t("composer.timedOut") : undefined)}
+        draftKey={`thread:${parent.id}`}
         label={t("thread.replyLabel")}
         onSend={onReply}
         onUploadAttachment={onUploadAttachment}

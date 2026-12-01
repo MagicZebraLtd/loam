@@ -446,6 +446,8 @@ export const ur: Translation = {
   "app.sendInvalidPayload": "پیغام بھیجنا ناکام: غلط جواب۔",
   "app.attachmentUnrecognised": "سرور نے ناقابلِ شناخت منسلکہ واپس کیا۔",
   "app.serverUnreachable": "LOAM سرور تک نہیں پہنچا جا سکا۔",
+  "app.networkUnreachable": "ابھی نیٹ ورک تک نہیں پہنچا جا سکتا۔ LOAM کوشش جاری رکھے ہوئے ہے۔",
+  "app.sendUnreachable": "ابھی نیٹ ورک تک نہیں پہنچا جا سکتا۔ آپ کا پیغام ابھی بھی لکھنے کے خانے میں ہے۔ جڑنے کے بعد اسے دوبارہ بھیجیں۔",
   "app.messagesLoadError": "پیغامات لوڈ نہیں ہو سکے۔",
 
   "gate.deviceWipedTitle": "آلہ صاف کر دیا گیا",
@@ -461,7 +463,7 @@ export const ur: Translation = {
   "join.linkCodeOpened": "یہ QR کوڈ ایک اور LOAM نوڈ کو اس نیٹ ورک سے جوڑتا ہے۔ یہ شمولیت کا کوڈ نہیں، اس لیے کچھ نہیں جڑا۔ آپ رکن کے طور پر شامل ہو گئے ہیں۔",
   "gate.connection": "کنکشن: {status}",
   "gate.needsQrTitle": "محفوظ طریقے سے جڑنے کے لیے جوائن QR اسکین کریں",
-  "gate.needsQrBody": "اس نوڈ کا جوائن QR اپنے ڈیوائس سے اسکین کریں تاکہ محفوظ طریقے سے جڑ سکیں. جڑنے کا کوئی اور محفوظ طریقہ نہیں ہے۔",
+  "gate.needsQrBody": "جڑنے کے لیے اس نوڈ کا جوائن QR اسکین کریں۔ جو ڈیوائس اسکین نہیں کر سکتی اس پر میزبان کا شیئر کیا ہوا پورا جوائن لنک کھولیں، صرف پتہ کافی نہیں۔",
 
   "confirm.deleteMessage": "یہ پیغام حذف کریں؟ یہ واپس نہیں ہو سکتا۔",
   "confirm.deleteMessageTitle": "پیغام حذف کریں",

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 
 import { t } from "../i18n";
 import { ATTACHMENT_MAX_COUNT } from "../lib/attachments";
+import { readDraft, saveDraft } from "../lib/drafts";
 import { IconAttach, IconClose, IconMapPin, IconSend } from "./icons";
 
 /** The textarea grows with its content up to about six lines, then scrolls (matches `max-height` in CSS). */
@@ -13,6 +14,9 @@ interface MessageComposerProps {
   allowLocationSharing?: boolean;
   /** When set, the composer is replaced by this notice and no message can be sent (e.g. a mod timeout). */
   disabledReason?: string;
+  /** Where the unsent text is kept in memory (`lib/drafts.ts`), so it is still here after the person leaves
+   * the conversation and comes back. Without it the text lives only as long as the composer. */
+  draftKey?: string;
   label: string;
   onSend: (body: string, attachments?: MessageAttachment[], location?: MessageLocation) => Promise<void>;
   /** Fired (throttled by the caller) as the user types, to emit an ephemeral "typing…" signal. */
@@ -74,8 +78,8 @@ function buildDraftLocation(label: string, latText: string, lngText: string): Me
   };
 }
 
-export function MessageComposer({ allowLocationSharing, disabledReason, label, onSend, onTyping, onUploadAttachment, placeholder }: MessageComposerProps) {
-  const [value, setValue] = useState("");
+export function MessageComposer({ allowLocationSharing, disabledReason, draftKey, label, onSend, onTyping, onUploadAttachment, placeholder }: MessageComposerProps) {
+  const [value, setValue] = useState(() => (draftKey ? readDraft(draftKey) : ""));
   const [sending, setSending] = useState(false);
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [locationOpen, setLocationOpen] = useState(false);
@@ -101,6 +105,12 @@ export function MessageComposer({ allowLocationSharing, disabledReason, label, o
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   useEffect(() => () => pendingRef.current.forEach(revokePreview), []);
+
+  useEffect(() => {
+    if (draftKey) {
+      saveDraft(draftKey, value);
+    }
+  }, [draftKey, value]);
 
   useEffect(() => {
     const textArea = textAreaRef.current;

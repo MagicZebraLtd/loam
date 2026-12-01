@@ -674,22 +674,61 @@ async function handshake(hostPublicKey: string, qrPinned: boolean): Promise<void
   session = { sessionId: parsed.sessionId, key, hostPublicKey, seq: 0, bound: false, wsServerSeq: 0 };
 }
 
+/**
+ * How long the handshake and the identity resume may take: the limit every other request has
+ * (`REQUEST_TIMEOUT_MS` in lib/api.ts, which imports this module, so the number is repeated here). Without
+ * one, a request left hanging when the phone walks out of range holds up the socket's reconnect loop until
+ * the browser gives up, which can take minutes. A request cut off fails as an `AbortError`, as a timed-out
+ * REST request does.
+ */
+const SESSION_REQUEST_TIMEOUT_MS = 10_000;
+
+/** A signal that aborts after `timeoutMs`, or as soon as `outer` does. Call `done` once the request has been
+ * read, so the timer and the listener go. */
+function timeLimitedSignal(outer: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  const timer = setTimeout(abort, timeoutMs);
+  if (outer?.aborted) {
+    abort();
+  } else {
+    outer?.addEventListener("abort", abort);
+  }
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer);
+      outer?.removeEventListener("abort", abort);
+    },
+  };
+}
+
 /** POST one `/api/transport/handshake` and return the validated reply, its `hostPublicKey` in its one spelling
- * (`canonicalHostKey`). Throws on any network or validation failure, including a host key that is not 32 bytes. */
+ * (`canonicalHostKey`). Throws on any network or validation failure, including a host key that is not 32 bytes,
+ * and when the node takes longer than `SESSION_REQUEST_TIMEOUT_MS`. */
 async function postHandshake(clientEphemeralPublic: string): Promise<TransportHandshakeResponse> {
-  const response = await fetch(apiUrl("/api/transport/handshake"), {
-    method: "POST",
-    // The handshake is anonymous bootstrap; a bound/required client omits the cookie here too (docs/20).
-    credentials: sessionCredentials(),
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ clientEphemeralPublic }),
-  });
+  const limit = timeLimitedSignal(undefined, SESSION_REQUEST_TIMEOUT_MS);
+  let response: Response;
+  let body: unknown;
+  try {
+    response = await fetch(apiUrl("/api/transport/handshake"), {
+      method: "POST",
+      // The handshake is anonymous bootstrap; a bound/required client omits the cookie here too (docs/20).
+      credentials: sessionCredentials(),
+      headers: { "content-type": "application/json" },
+      signal: limit.signal,
+      body: JSON.stringify({ clientEphemeralPublic }),
+    });
+    body = response.ok ? await response.json().catch(() => undefined) : undefined;
+  } finally {
+    limit.done();
+  }
 
   if (!response.ok) {
     throw new Error(`Transport handshake failed: ${response.status}`);
   }
 
-  const parsed = TransportHandshakeResponseSchema.safeParse(await response.json().catch(() => undefined));
+  const parsed = TransportHandshakeResponseSchema.safeParse(body);
   const hostPublicKey = parsed.success ? canonicalHostKey(parsed.data.hostPublicKey) : undefined;
 
   if (!parsed.success || hostPublicKey === undefined) {
@@ -916,10 +955,19 @@ export function plaintextRefused(): boolean {
   );
 }
 
-/** Thrown by the fetch/WebSocket entry points when the effective mode is `required` but no session exists
- * (the QR gate is showing, or a pin was broken mid-session): plaintext is never an option there. */
+/** What the fetch/WebSocket entry points throw when the effective mode is `required` but no session exists:
+ * the node is out of reach or slow (the boot pass and the socket reconnect will establish one), the QR gate is
+ * showing, or a pin was broken mid-session. Plaintext is never an option there. The message is for logs; a
+ * person is told by `requestErrorText` (lib/request-errors.ts), which tells the cases apart. */
+export class SessionMissingError extends Error {
+  constructor() {
+    super("This node requires an encrypted session and none is established.");
+    this.name = "SessionMissingError";
+  }
+}
+
 function requiredSessionMissing(): Error {
-  return new Error("This node requires an encrypted session and none is established. Scan its join QR to reconnect.");
+  return new SessionMissingError();
 }
 
 /** A single in-flight re-handshake, shared by all concurrent callers (docs/20 §5.6/§9). Without this, a
@@ -1066,16 +1114,22 @@ async function resumeAttempt(
   // `r: 2` asks the server to seal its answer under `boundResponseAad` for this sequence and status (docs/08
   // "Response binding"), so the outer status, which travels in the clear, can't be relabelled.
   const envelope = JSON.stringify(token === undefined ? { s: seq, r: 2, b: {} } : { s: seq, r: 2, b: { token } });
-  const response = await fetch(apiUrl(RESUME_PATH), {
-    method: "POST",
-    credentials: "omit",
-    headers: { "content-type": "application/json", "x-loam-enc": active.sessionId },
-    signal: init.signal,
-    body: JSON.stringify({ enc: sealTransport(active.key, envelope, RESUME_AAD) }),
-  });
-
-  const payload: unknown =
-    response.headers.get("x-loam-enc") === "1" ? await response.json().catch(() => undefined) : undefined;
+  // Time-limited like the handshake (`SESSION_REQUEST_TIMEOUT_MS`), as well as by the caller's own signal.
+  const limit = timeLimitedSignal(init.signal, SESSION_REQUEST_TIMEOUT_MS);
+  let response: Response;
+  let payload: unknown;
+  try {
+    response = await fetch(apiUrl(RESUME_PATH), {
+      method: "POST",
+      credentials: "omit",
+      headers: { "content-type": "application/json", "x-loam-enc": active.sessionId },
+      signal: limit.signal,
+      body: JSON.stringify({ enc: sealTransport(active.key, envelope, RESUME_AAD) }),
+    });
+    payload = response.headers.get("x-loam-enc") === "1" ? await response.json().catch(() => undefined) : undefined;
+  } finally {
+    limit.done();
+  }
   const opened = openBoundResumeReply(active.key, payload, seq, response.status);
 
   // A 401 that OPENS under this request's sequence and status came from the resume handler after it

@@ -516,6 +516,8 @@ export const en = {
   "app.sendInvalidPayload": "Message send failed: invalid response payload.",
   "app.attachmentUnrecognised": "The server returned an unrecognised attachment payload.",
   "app.serverUnreachable": "Unable to reach the LOAM server.",
+  "app.networkUnreachable": "Can't reach the network right now. LOAM keeps trying.",
+  "app.sendUnreachable": "Can't reach the network right now. Your message is still in the box. Send it again once you're connected.",
   "app.messagesLoadError": "Unable to load messages.",
 
   // Full-screen gate states (wiped / disconnected / banned / pending / needs-QR).
@@ -533,9 +535,9 @@ export const en = {
   "join.linkCodeOpened": "That QR code links another LOAM node to this network. It is not a join code, so nothing was linked. You have joined as a member.",
   "gate.connection": "Connection: {status}",
   // Shown when this node requires transport encryption (docs/08) but no host key was ever delivered
-  // by a scanned join QR — there is no safe way to connect without one.
+  // by a scanned join QR or the whole join link (its `#k=` part carries the key); the address alone can't.
   "gate.needsQrTitle": "Scan the join QR to connect securely",
-  "gate.needsQrBody": "Scan this node's join QR code with your device to connect. There's no other way to connect securely.",
+  "gate.needsQrBody": "Scan this node's join QR code to connect. On a device that can't scan, open the whole join link the host shares; the address alone isn't enough.",
   "gate.needsQrKeyChanged": "This node's key no longer matches the one you scanned. The host may have restarted or reset it, or this network is not what it claims to be. Scan the node's current join QR code to reconnect.",
 
   // Confirmation dialogs.

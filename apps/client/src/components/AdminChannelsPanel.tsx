@@ -33,7 +33,9 @@ export function AdminChannelsPanel({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string>();
 
-  /** Upsert a channel into the local admin list (preserving order) and the sidebar in one step. */
+  /** Upsert a channel into the local admin list (preserving order) and the sidebar in one step. A private
+   * channel the admin is not in stays out of the sidebar: the node never lists it for them, so it would sit
+   * there and open as "not available" (admins manage private channels without reading them, docs/12). */
   const applyChannel = useCallback(
     (channel: Channel) => {
       setAdminChannels((previous) => {
@@ -41,9 +43,15 @@ export function AdminChannelsPanel({
         next.set(channel.id, channel);
         return Array.from(next.values());
       });
-      onChannelUpsert([channel]);
+      const inChannel =
+        channel.visibility !== "private" ||
+        channel.ownerUserId === currentUser.id ||
+        (channel.memberUserIds ?? []).includes(currentUser.id);
+      if (inChannel) {
+        onChannelUpsert([channel]);
+      }
     },
-    [onChannelUpsert],
+    [currentUser.id, onChannelUpsert],
   );
 
   /** Drop a deleted channel from the admin list AND purge it from app state/IndexedDB directly —

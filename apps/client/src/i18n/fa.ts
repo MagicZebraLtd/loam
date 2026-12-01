@@ -446,6 +446,8 @@ export const fa: Translation = {
   "app.sendInvalidPayload": "ارسال پیام ناموفق بود: پاسخ نامعتبر.",
   "app.attachmentUnrecognised": "سرور پیوست ناشناخته‌ای بازگرداند.",
   "app.serverUnreachable": "دسترسی به سرور LOAM ممکن نشد.",
+  "app.networkUnreachable": "اکنون دسترسی به شبکه ممکن نیست. LOAM همچنان تلاش می‌کند.",
+  "app.sendUnreachable": "اکنون دسترسی به شبکه ممکن نیست. پیام شما هنوز در کادر نوشتن است. وقتی وصل شدید، دوباره آن را بفرستید.",
   "app.messagesLoadError": "بارگیری پیام‌ها ممکن نشد.",
 
   "gate.deviceWipedTitle": "دستگاه پاک شد",
@@ -461,7 +463,7 @@ export const fa: Translation = {
   "join.linkCodeOpened": "این کد QR گرهٔ LOAM دیگری را به این شبکه پیوند می‌دهد. کد پیوستن نیست، پس چیزی پیوند نشد. شما به‌عنوان عضو پیوستید.",
   "gate.connection": "اتصال: {status}",
   "gate.needsQrTitle": "برای اتصال امن، کد QR پیوستن را اسکن کنید",
-  "gate.needsQrBody": "با دستگاه خود کد QR پیوستن این گره را اسکن کنید. راه امن دیگری برای اتصال وجود ندارد.",
+  "gate.needsQrBody": "برای اتصال، کد QR پیوستن این گره را اسکن کنید. در دستگاهی که نمی‌تواند اسکن کند، پیوند کامل پیوستن را که میزبان هم‌رسانی می‌کند باز کنید، نه فقط نشانی را.",
 
   "confirm.deleteMessage": "این پیام حذف شود؟ این کار قابل بازگشت نیست.",
   "confirm.deleteMessageTitle": "حذف پیام",

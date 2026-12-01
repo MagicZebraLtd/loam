@@ -460,6 +460,8 @@ export const ar: Translation = {
   "app.sendInvalidPayload": "فشل إرسال الرسالة: استجابة غير صالحة.",
   "app.attachmentUnrecognised": "أعاد الخادم مرفقًا غير معروف.",
   "app.serverUnreachable": "تعذّر الوصول إلى خادم LOAM.",
+  "app.networkUnreachable": "تعذّر الوصول إلى الشبكة الآن. يواصل LOAM المحاولة.",
+  "app.sendUnreachable": "تعذّر الوصول إلى الشبكة الآن. رسالتك لا تزال في مربع الكتابة. أرسلها مرة أخرى بعد أن تتصل.",
   "app.messagesLoadError": "تعذّر تحميل الرسائل.",
 
   "gate.deviceWipedTitle": "تم مسح الجهاز",
@@ -475,7 +477,7 @@ export const ar: Translation = {
   "join.linkCodeOpened": "رمز QR هذا يربط عقدة LOAM أخرى بهذه الشبكة. ليس رمز انضمام، لذا لم يُربط شيء. لقد انضممت كعضو.",
   "gate.connection": "الاتصال: {status}",
   "gate.needsQrTitle": "امسح رمز الانضمام للاتصال بأمان",
-  "gate.needsQrBody": "امسح رمز انضمام هذه العقدة بجهازك للاتصال. لا توجد طريقة آمنة أخرى للاتصال.",
+  "gate.needsQrBody": "امسح رمز QR للانضمام إلى هذه العقدة للاتصال. على جهاز لا يستطيع المسح، افتح رابط الانضمام الكامل الذي يشاركه المضيف، وليس العنوان وحده.",
 
   "confirm.deleteMessage": "حذف هذه الرسالة؟ لا يمكن التراجع عن ذلك.",
   "confirm.deleteMessageTitle": "حذف الرسالة",

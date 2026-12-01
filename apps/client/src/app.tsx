@@ -30,7 +30,7 @@ import { PeopleView } from "./views/PeopleView";
 import { RulesView } from "./views/RulesView";
 import { forgetRememberedSearch, SearchView } from "./views/SearchView";
 import { SettingsView } from "./views/SettingsView";
-import { ApiError, fetchJson, requestJson, REQUEST_TIMEOUT_MS } from "./lib/api";
+import { ApiError, fetchJson, requestJson, REQUEST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from "./lib/api";
 import { parseDmInboxEntries, parseListEntries } from "./lib/list-payloads";
 import { heldDmPeers, isConversationGone, readMarkersWithout } from "./lib/read-markers";
 import { canModerate } from "./lib/capabilities";
@@ -67,6 +67,8 @@ import {
   putRecords,
 } from "./lib/local-store";
 import { clearRecentReactions } from "./lib/reactions";
+import { clearDrafts } from "./lib/drafts";
+import { requestErrorText } from "./lib/request-errors";
 import { clearAssistantAcks } from "./lib/assistant-ack";
 import { isAssistantDestinationChanged, withAssistantDestination } from "./lib/assistant-destination";
 import {
@@ -178,6 +180,8 @@ function conversationOfPath(path: string): Conversation | undefined {
 // after a short splash rather than never.
 const IDENTITY_GATE_MAX_MS = 1_500;
 const TOAST_DISMISS_MS = 4_000;
+// How long a socket the node admitted must stay open before the reconnect backoff starts again from one second.
+const HEALTHY_SOCKET_MS = 5_000;
 // Single `sync`-store record holding the per-conversation last-read timestamps (ms). One row keeps
 // the write cheap; the map is `conversationKey` → last-read time.
 const CONVERSATION_READS_KEY = "conversationReads";
@@ -200,19 +204,46 @@ function makeClientUserId(): string {
   return `user.${suffix}`;
 }
 
+/** Read a localStorage value. Where the browser blocks site data the access throws: that reads as empty. */
+function readStoredValue(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Write a localStorage value; a write the browser refuses (blocked site data, a full store) is ignored. */
+function writeStoredValue(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable: this page load keeps going without it.
+  }
+}
+
+/** Remove a localStorage value; where storage is blocked there is nothing durable to remove. */
+function removeStoredValue(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage unavailable: nothing durable to clear.
+  }
+}
+
 function getOrCreateCurrentUser(): User {
-  let id = localStorage.getItem(CURRENT_USER_KEY);
+  let id = readStoredValue(CURRENT_USER_KEY);
 
   if (!id) {
     id = makeClientUserId();
-    localStorage.setItem(CURRENT_USER_KEY, id);
+    writeStoredValue(CURRENT_USER_KEY, id);
   }
 
-  let createdAt = Number(localStorage.getItem(CURRENT_USER_CREATED_AT_KEY));
+  let createdAt = Number(readStoredValue(CURRENT_USER_CREATED_AT_KEY));
 
   if (!Number.isFinite(createdAt) || createdAt <= 0) {
     createdAt = Date.now();
-    localStorage.setItem(CURRENT_USER_CREATED_AT_KEY, String(createdAt));
+    writeStoredValue(CURRENT_USER_CREATED_AT_KEY, String(createdAt));
   }
 
   return {
@@ -226,8 +257,8 @@ function getOrCreateCurrentUser(): User {
 }
 
 function rememberCurrentUser(user: User): void {
-  localStorage.setItem(CURRENT_USER_KEY, user.id);
-  localStorage.setItem(CURRENT_USER_CREATED_AT_KEY, String(user.createdAt));
+  writeStoredValue(CURRENT_USER_KEY, user.id);
+  writeStoredValue(CURRENT_USER_CREATED_AT_KEY, String(user.createdAt));
 }
 
 /**
@@ -520,6 +551,9 @@ function LoamApp() {
   // older answer instead of putting a stale assistant destination revision back.
   const liveConfigGenerationRef = useRef(0);
   const [connection, setConnection] = useState<"connecting" | "live" | "offline">("connecting");
+  // Whether the current socket has been admitted by the node (it heard the node's first `ping`), so a boot
+  // pass that succeeds after a failed one can show "live" again.
+  const socketAdmittedRef = useRef(false);
   // The app-level error notice. `persistent` marks a connectivity failure (kept until the next boot pass
   // succeeds or the user dismisses it); everything else is a one-off action error that dismisses itself.
   // `id` distinguishes repeats of the same text so the banner's auto-dismiss timer restarts.
@@ -1084,7 +1118,7 @@ function LoamApp() {
         // remove the target immediately for snappy feedback (the rest arrive over the socket).
         removeMessage(messageId);
       } catch (error) {
-        setError(error instanceof Error ? error.message : t("app.deleteError"));
+        setError(requestErrorText(error, t("app.deleteError")));
       } finally {
         window.clearTimeout(timeout);
       }
@@ -1126,7 +1160,7 @@ function LoamApp() {
         }
         return true;
       } catch (error) {
-        setError(error instanceof Error ? error.message : t("app.editError"));
+        setError(requestErrorText(error, t("app.editError")));
         return false;
       } finally {
         window.clearTimeout(timeout);
@@ -1167,7 +1201,7 @@ function LoamApp() {
         }
         return true;
       } catch (error) {
-        setError(error instanceof Error ? error.message : t("admin.channelCreateError"));
+        setError(requestErrorText(error, t("admin.channelCreateError")));
         return false;
       } finally {
         window.clearTimeout(timeout);
@@ -1223,9 +1257,9 @@ function LoamApp() {
     // keeping the old one would loop the next boot on a failed resume instead of reaching the rescan
     // gate; a DEVICE wipe's verified rejoin needs a fresh `#k=` scan anyway.
     clearCachedHostPublicKey();
-    localStorage.removeItem(CURRENT_USER_KEY);
-    localStorage.removeItem(CURRENT_USER_CREATED_AT_KEY);
-    localStorage.removeItem(LAST_CONVERSATION_KEY);
+    removeStoredValue(CURRENT_USER_KEY);
+    removeStoredValue(CURRENT_USER_CREATED_AT_KEY);
+    removeStoredValue(LAST_CONVERSATION_KEY);
     clearRecentReactions();
     clearAssistantAcks();
     forgetRememberedSearch();
@@ -1305,6 +1339,8 @@ function LoamApp() {
   /** Drop every piece of content held in memory (the in-memory half of `purgeCachedContent`, and part of a
    * wipe). Toasts and the error banner go too: they quote messages, names and channels. */
   function clearInMemoryContent(): void {
+    // Unsent text names who the person talks to and what about.
+    clearDrafts();
     setToasts([]);
     setError(undefined);
     setMessages([]);
@@ -1446,7 +1482,10 @@ function LoamApp() {
         }
         // Surface the failure (matching editMessage/deleteMessage) so a send/reaction that fails
         // isn't silent, then re-throw so the composer keeps the unsent text for a retry.
-        setError(error instanceof Error ? error.message : t("app.sendError"));
+        // Out of range: say so, and that the words are still in the box (a reaction has no box to mention).
+        setError(
+          requestErrorText(error, t("app.sendError"), request.type === "reaction" ? t("app.networkUnreachable") : t("app.sendUnreachable")),
+        );
         throw error;
       } finally {
         window.clearTimeout(timeout);
@@ -1599,7 +1638,7 @@ function LoamApp() {
     }
 
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timeout = window.setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
 
     try {
       const response = await encryptedFetch("POST", "/api/attachments", uploadBody, { signal: controller.signal });
@@ -1625,7 +1664,7 @@ function LoamApp() {
   const uploadAvatarImage = useCallback(
     async (blob: Blob) => {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const timeout = window.setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
       const data = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 
       try {
@@ -1657,10 +1696,19 @@ function LoamApp() {
     }
   }, [location]);
 
+  // The Mesh screen on a network with mesh off would be an empty pane with no way back on a phone: go to the
+  // channel list instead. Only once the node has said so, so a deep link survives the boot.
+  const meshEnabled = config?.networkConfig.enableMesh;
+  useEffect(() => {
+    if (routeState.screen === "mesh" && meshEnabled === false) {
+      location.route("/channels", true);
+    }
+  }, [location, meshEnabled, routeState.screen]);
+
   // Remember the last conversation opened (only conversation paths), so a wide screen can reopen it.
   useEffect(() => {
     if (conversationOfPath(location.path)) {
-      localStorage.setItem(LAST_CONVERSATION_KEY, location.path);
+      writeStoredValue(LAST_CONVERSATION_KEY, location.path);
     }
   }, [location.path]);
 
@@ -1674,7 +1722,7 @@ function LoamApp() {
     if (typeof window.matchMedia !== "function" || !window.matchMedia("(min-width: 720px)").matches) {
       return;
     }
-    const remembered = localStorage.getItem(LAST_CONVERSATION_KEY);
+    const remembered = readStoredValue(LAST_CONVERSATION_KEY);
     const target = remembered ? conversationOfPath(remembered) : undefined;
     const stillThere =
       target &&
@@ -1870,6 +1918,10 @@ function LoamApp() {
         setPinChange(getPendingHostKeyChange());
         syncFailuresRef.current = 0;
         setError(undefined);
+        // An earlier pass that failed set "offline"; the socket may have stayed admitted all along.
+        if (socketAdmittedRef.current) {
+          setConnection("live");
+        }
         // A VERIFIED rejoin (docs/20): `loadConfig` succeeded, so the QR-pinned handshake/resume
         // actually completed — only NOW is it safe to lift the wipe tombstone (and best-effort clear the old
         // cookie). A syntactically-valid `#k=` alone never clears it, so a stale/invalid QR or a crash leaves
@@ -2101,7 +2153,7 @@ function LoamApp() {
           return;
         }
 
-        setError(nextError instanceof Error ? nextError.message : t("app.serverUnreachable"), true);
+        setError(requestErrorText(nextError, t("app.serverUnreachable")), true);
         setConnection("offline");
         // Retry with backoff — a one-shot boot fetch would strand the app offline forever when the
         // server is momentarily unreachable, leaving a manual reload the only way out.
@@ -2195,7 +2247,7 @@ function LoamApp() {
           return;
         }
 
-        setError(nextError instanceof Error ? nextError.message : t("app.messagesLoadError"));
+        setError(requestErrorText(nextError, t("app.messagesLoadError")));
       });
 
     return () => {
@@ -2211,19 +2263,23 @@ function LoamApp() {
       return;
     }
 
-    const configuredServer = localStorage.getItem(SERVER_URL_KEY);
+    const configuredServer = readStoredValue(SERVER_URL_KEY);
     const socketUrl = configuredServer
       ? `${configuredServer.replace(/^http/, "ws")}/ws`
       : `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws`;
     let disposed = false;
+    // Raises the wait before each reconnect (`scheduleReconnect`). Reset only once a socket the node admitted
+    // has stayed open for `HEALTHY_SOCKET_MS`: a socket the node opens and then refuses (a ban, a cap on
+    // sockets) never resets it, so such a client backs off instead of reconnecting every second.
     let reconnectAttempts = 0;
     let reconnectTimer: number | undefined;
     let socket: WebSocket | undefined;
     let socketAttempt = 0;
     // Sockets in a row that ended on a frame-sequence gap (`handleWsFrame`'s `gap`). Each one makes the wait
     // before the next reconnect longer, as a failed connect would, so someone on the path who drops one frame
-    // per socket can't make this client reconnect and resync faster than the normal backoff (a socket's open
-    // otherwise resets it). Forgotten once a socket has heard two heartbeats with no gap, a full interval.
+    // per socket can't make this client reconnect and resync faster than the normal backoff (a socket that
+    // stays admitted for a few seconds otherwise resets it). Forgotten once a socket has heard two heartbeats
+    // with no gap, a full interval.
     let gapStreak = 0;
     // Liveness of the CURRENT socket (see `ws-liveness.ts`): the server heartbeats every admitted socket,
     // and a socket that goes quiet for ~2 beats is dead even though the browser never fired `close`.
@@ -2237,6 +2293,7 @@ function LoamApp() {
       }
       watchdog?.stop();
       watchdog = undefined;
+      socketAdmittedRef.current = false;
       dead.onopen = null;
       dead.onclose = null;
       dead.onerror = null;
@@ -2359,29 +2416,35 @@ function LoamApp() {
       const socketWatchdog = watchdog;
       // Heartbeats this socket has delivered in sequence (see `gapStreak`).
       let pingsHeard = 0;
+      socketAdmittedRef.current = false;
       setConnection("connecting");
 
-      nextSocket.onopen = () => {
-        if (disposed || attempt !== socketAttempt) {
-          return;
-        }
-
+      /** The node admitted this socket: it sends a `ping` the moment it does, and never to a socket it refuses
+       * (banned, over a cap, an expired session), which it opens, sends an error frame and closes. So this, not
+       * `onopen`, is when the socket counts as live. */
+      function admitted(): void {
+        socketAdmittedRef.current = true;
         // A reconnect means events were missed (deletes, edits, new channels don't replay): pull
         // fresh state — config/channels/users plus the open conversation — instead of trusting the
         // cache. The first connection skips this; boot hydration just ran.
         if (attempt > 1) {
           setSyncTick((tick) => tick + 1);
         }
-
-        reconnectAttempts = 0;
         setConnection("live");
-      };
+        window.setTimeout(() => {
+          if (!disposed && socket === nextSocket && nextSocket.readyState === WebSocket.OPEN) {
+            reconnectAttempts = 0;
+          }
+        }, HEALTHY_SOCKET_MS);
+      }
+
       nextSocket.onclose = () => {
         socketWatchdog.stop();
         if (disposed || attempt !== socketAttempt) {
           return;
         }
 
+        socketAdmittedRef.current = false;
         setConnection("offline");
         scheduleReconnect();
       };
@@ -2402,7 +2465,7 @@ function LoamApp() {
 
         if (frame.gap) {
           // A frame was lost or dropped on the way (a delete, a moderator removal): this socket can't be
-          // trusted to have said everything. Close it and reconnect through the normal path, whose open
+          // trusted to have said everything. Close it and reconnect through the normal path, whose admission
           // resyncs, after a backoff that grows with each gap in a row.
           gapStreak += 1;
           reconnectAttempts = Math.max(reconnectAttempts, gapStreak);
@@ -2433,6 +2496,9 @@ function LoamApp() {
         socketWatchdog.frame(payload.type === "ping");
 
         if (payload.type === "ping") {
+          if (pingsHeard === 0) {
+            admitted();
+          }
           pingsHeard += 1;
           if (pingsHeard >= 2) {
             gapStreak = 0;
@@ -2537,6 +2603,7 @@ function LoamApp() {
 
     return () => {
       disposed = true;
+      socketAdmittedRef.current = false;
       unsubscribeSessionReplaced();
       window.removeEventListener("online", checkConnection);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -2676,7 +2743,7 @@ function LoamApp() {
         setBlockedUserIds(next);
         void persistBlockList(currentUserIdRef.current, next);
       } catch (blockError) {
-        setError(blockError instanceof Error ? blockError.message : t("block.error"));
+        setError(requestErrorText(blockError, t("block.error")));
       }
     },
     [setError],

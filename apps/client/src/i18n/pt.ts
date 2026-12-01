@@ -446,6 +446,8 @@ export const pt: Translation = {
   "app.sendInvalidPayload": "Falha ao enviar a mensagem: resposta inválida.",
   "app.attachmentUnrecognised": "O servidor retornou um anexo não reconhecido.",
   "app.serverUnreachable": "Não foi possível conectar ao servidor LOAM.",
+  "app.networkUnreachable": "Não foi possível alcançar a rede agora. O LOAM continua tentando.",
+  "app.sendUnreachable": "Não foi possível alcançar a rede agora. Sua mensagem continua na caixa de texto. Envie de novo quando estiver conectado.",
   "app.messagesLoadError": "Não foi possível carregar as mensagens.",
 
   "gate.deviceWipedTitle": "Dispositivo apagado",
@@ -461,7 +463,7 @@ export const pt: Translation = {
   "join.linkCodeOpened": "Esse código QR vincula outro nó LOAM a esta rede. Não é um código de entrada, então nada foi vinculado. Você entrou como membro.",
   "gate.connection": "Conexão: {status}",
   "gate.needsQrTitle": "Escaneie o QR de acesso para se conectar com segurança",
-  "gate.needsQrBody": "Leia o QR de acesso deste nó com o seu dispositivo para se conectar. Não há outra forma segura de fazer isso.",
+  "gate.needsQrBody": "Leia o QR de acesso deste nó para se conectar. Em um dispositivo que não lê QR, abra o link de acesso completo que o anfitrião compartilha, não só o endereço.",
 
   "confirm.deleteMessage": "Excluir esta mensagem? Isto não pode ser desfeito.",
   "confirm.deleteMessageTitle": "Excluir mensagem",

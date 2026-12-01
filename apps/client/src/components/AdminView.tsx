@@ -94,6 +94,22 @@ function securityProfileLabels(): Record<SecurityProfile, { title: string; summa
   };
 }
 
+/** The three settings a named security profile sets for the admin (docs/09). */
+interface ProfileAxes {
+  joinPolicy: JoinPolicy;
+  retention: LoamConfig["retention"];
+  killSwitchEnabled: boolean;
+}
+
+/** Read the profile-managed settings out of a config. */
+function profileAxes(config: LoamConfig): ProfileAxes {
+  return {
+    joinPolicy: config.access.joinPolicy,
+    retention: { ...config.retention },
+    killSwitchEnabled: config.killSwitch.enabled,
+  };
+}
+
 /** The admin screen's sections, in page order: the in-page nav's anchors and each section's label. */
 function adminSections(): [string, string][] {
   return [
@@ -233,6 +249,9 @@ export function AdminView({
   const [adminConfig, setAdminConfig] = useState<LoamConfig>();
   const [savedConfig, setSavedConfig] = useState<LoamConfig>();
   const savedConfigRef = useRef<LoamConfig | undefined>(undefined);
+  // What the form held for the profile-managed axes just before a named profile's preset overwrote them, so
+  // choosing Custom again puts them back (`setSecurityProfile`). Dropped once a save lands.
+  const axesBeforePresetRef = useRef<ProfileAxes | undefined>(undefined);
   const [loadError, setLoadError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -333,6 +352,7 @@ export function AdminView({
 
       if (isEmptyConfigUpdate(update)) {
         savedConfigRef.current = fresh;
+        axesBeforePresetRef.current = undefined;
         setSavedConfig(fresh);
         setAdminConfig(fresh);
         setSaved(true);
@@ -356,6 +376,7 @@ export function AdminView({
       }
 
       savedConfigRef.current = parsed.data;
+      axesBeforePresetRef.current = undefined;
       setSavedConfig(parsed.data);
       setAdminConfig(parsed.data);
       setPassphrase("");
@@ -427,16 +448,41 @@ export function AdminView({
   /**
    * Switch the security profile. A named profile (open/standard/hardened) is a coherent bundle, so
    * we mirror the server by applying its access/retention/kill-switch axes locally — the form then
-   * shows exactly what will be enforced. `custom` unlocks those axes for individual editing.
+   * shows exactly what will be enforced. `custom` unlocks those axes for individual editing and puts back
+   * what the form held before a preset overwrote them (else the saved copy's), so an admin who only looked
+   * at a profile doesn't save its axes by accident.
    */
   function setSecurityProfile(profile: SecurityProfile): void {
+    if (!adminConfig) {
+      return;
+    }
+    const preset = securityProfilePreset(profile);
+    if (!preset) {
+      const saved = savedConfigRef.current;
+      const restored = axesBeforePresetRef.current ?? (saved ? profileAxes(saved) : undefined);
+      axesBeforePresetRef.current = undefined;
+      setAdminConfig((previous) =>
+        previous
+          ? {
+              ...previous,
+              security: { ...previous.security, profile },
+              ...(restored
+                ? {
+                    access: { ...previous.access, joinPolicy: restored.joinPolicy },
+                    retention: restored.retention,
+                    killSwitch: { ...previous.killSwitch, enabled: restored.killSwitchEnabled },
+                  }
+                : {}),
+            }
+          : previous,
+      );
+      return;
+    }
+    // Only the first preset in a row is remembered: a second one would remember the first preset's values.
+    axesBeforePresetRef.current ??= profileAxes(adminConfig);
     setAdminConfig((previous) => {
       if (!previous) {
         return previous;
-      }
-      const preset = securityProfilePreset(profile);
-      if (!preset) {
-        return { ...previous, security: { ...previous.security, profile } };
       }
       return {
         ...previous,
@@ -465,7 +511,8 @@ export function AdminView({
     try {
       // The server independently requires { confirm: "wipe" } when requireConfirmation is on, so
       // pass through what the admin actually typed rather than asserting it.
-      const body = adminConfig?.killSwitch.requireConfirmation
+      // The saved setting, not the unsaved form: the node checks what it holds.
+      const body = savedConfigRef.current?.killSwitch.requireConfirmation
         ? { confirm: wipeConfirmText.trim() }
         : {};
       const response = await encryptedFetch("POST", "/api/admin/kill-switch", body, {
@@ -911,7 +958,8 @@ export function AdminView({
                       value={panicToken}
                     />
                   </label>
-                  {adminConfig.killSwitch.enabled ? (
+                  {/* The reset follows the saved settings: an unsaved switch here changes nothing on the node yet. */}
+                  {savedConfig?.killSwitch.enabled ? (
                     <div className="danger-zone">
                       <p>{t("admin.killSwitchWarning")}</p>
                       {savedConfig?.sync.peers.length ? <p>{t("admin.killSwitchLinkedNote")}</p> : null}
@@ -949,12 +997,12 @@ export function AdminView({
           )}
         </div>
       </div>
-      {confirmingWipe && adminConfig ? (
+      {confirmingWipe && savedConfig ? (
         <ConfirmDialog
           busy={firing}
           busyLabel={t("settings.wiping")}
           confirmLabel={t("admin.wipeNow")}
-          confirmWord={adminConfig.killSwitch.requireConfirmation ? "wipe" : undefined}
+          confirmWord={savedConfig.killSwitch.requireConfirmation ? "wipe" : undefined}
           confirmWordAfter={t("admin.killSwitchConfirmAfter")}
           confirmWordBefore={t("admin.killSwitchConfirmBefore")}
           error={fireError}
