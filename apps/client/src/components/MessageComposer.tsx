@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { t } from "../i18n";
 import { ATTACHMENT_MAX_COUNT } from "../lib/attachments";
 import { readDraft, saveDraft } from "../lib/drafts";
+import { requestErrorText } from "../lib/request-errors";
 import { IconAttach, IconClose, IconMapPin, IconSend } from "./icons";
 
 /** The textarea grows with its content up to about six lines, then scrolls (matches `max-height` in CSS). */
@@ -164,7 +165,7 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
                 ? {
                     ...entry,
                     status: "error",
-                    error: uploadError instanceof Error ? uploadError.message : t("composer.uploadFailed"),
+                    error: requestErrorText(uploadError, t("composer.uploadFailed")),
                   }
                 : entry,
             ),

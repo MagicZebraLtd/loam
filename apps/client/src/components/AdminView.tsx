@@ -27,6 +27,7 @@ import { configDelta, isEmptyConfigUpdate, rebaseConfig } from "../lib/admin-con
 import { fetchJson, REQUEST_TIMEOUT_MS } from "../lib/api";
 import { isPlainClick, useLocation } from "../lib/location";
 import { encryptedFetch } from "../lib/transport";
+import { requestErrorText } from "../lib/request-errors";
 import { AddSyncPeerControl } from "./AddSyncPeerControl";
 import { AdminChannelsPanel } from "./AdminChannelsPanel";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -312,7 +313,7 @@ export function AdminView({
       .catch((error: unknown) => {
         // A failed re-read leaves the loaded form as it is; only the first load has nothing to show.
         if (active && !savedConfigRef.current) {
-          setLoadError(error instanceof Error ? error.message : t("admin.configLoadError"));
+          setLoadError(requestErrorText(error, t("admin.configLoadError")));
         }
       });
 
@@ -383,7 +384,7 @@ export function AdminView({
       setPanicToken("");
       setSaved(true);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : t("admin.configSaveError"));
+      setSaveError(requestErrorText(error, t("admin.configSaveError")));
     } finally {
       window.clearTimeout(timeout);
       setSaving(false);
@@ -529,7 +530,7 @@ export function AdminView({
       // admin's own browser is cleaned even if its socket is closed (purging twice is harmless).
       await onWiped();
     } catch (error) {
-      setFireError(error instanceof Error ? error.message : t("admin.killSwitchError"));
+      setFireError(requestErrorText(error, t("admin.killSwitchError")));
       setFiring(false);
     } finally {
       window.clearTimeout(timeout);

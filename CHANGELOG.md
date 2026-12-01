@@ -402,8 +402,9 @@ Google Play bundle is `versionCode` 14.
   message older than an hour was deleted. Custom now puts back what the form held. (docs/09)
 - **Out of range, LOAM says so in your language.** A member who joined by the code and sent a message while
   the network was out of reach was told, in English, to scan the QR again, and other failures showed the
-  browser's own text ("Load failed"). Both now say the network can't be reached and that the message is
-  still in the box. Only a network whose key really changed asks for a new scan.
+  browser's own text ("Load failed"), on every screen. A send now says the network can't be reached and
+  that the message is still in the box, and the other screens say the network can't be reached. Only a
+  network whose key really changed asks for a new scan.
 - **Reconnecting no longer stalls after walking out of range.** The two requests that set up a connection
   had no time limit, so one left hanging held up every retry until the browser gave up, which could take
   minutes. They now give up after ten seconds. Picture and file uploads get a minute instead of ten seconds.

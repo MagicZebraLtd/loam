@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 
 import { t } from "../i18n";
 import { requestJson } from "../lib/api";
+import { requestErrorText } from "../lib/request-errors";
 import { Dialog } from "./Dialog";
 
 interface ReportDialogProps {
@@ -37,7 +38,7 @@ export function ReportDialog({ targetType, targetId, onClose }: ReportDialogProp
       });
       setSent(true);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t("report.error"));
+      setError(requestErrorText(requestError, t("report.error")));
     } finally {
       setBusy(false);
     }

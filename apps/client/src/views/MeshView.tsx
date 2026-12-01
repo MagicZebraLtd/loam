@@ -9,6 +9,7 @@ import { fetchJson, REQUEST_TIMEOUT_MS } from "../lib/api";
 import { copyText } from "../lib/clipboard";
 import { safeQrSvg } from "../lib/qr";
 import { encryptedFetch } from "../lib/transport";
+import { requestErrorText } from "../lib/request-errors";
 
 /**
  * Parse a `GET /api/mesh/contacts` payload into validated contacts, dropping any entries that fail
@@ -74,7 +75,7 @@ export function MeshView() {
       })
       .catch((error: unknown) => {
         if (active) {
-          setCardError(error instanceof Error ? error.message : t("mesh.myCardLoadError"));
+          setCardError(requestErrorText(error, t("mesh.myCardLoadError")));
         }
       })
       .finally(() => {
@@ -100,7 +101,7 @@ export function MeshView() {
       })
       .catch((error: unknown) => {
         if (active) {
-          setContactsError(error instanceof Error ? error.message : t("mesh.contactsLoadError"));
+          setContactsError(requestErrorText(error, t("mesh.contactsLoadError")));
         }
       });
 
@@ -161,7 +162,7 @@ export function MeshView() {
       setAddSuccess(t("mesh.addContactSuccess"));
       setContactsReloadKey((key) => key + 1);
     } catch (error) {
-      setAddError(error instanceof Error ? error.message : t("mesh.addContactError"));
+      setAddError(requestErrorText(error, t("mesh.addContactError")));
     } finally {
       window.clearTimeout(timeout);
       setAddBusy(false);
@@ -203,7 +204,7 @@ export function MeshView() {
       setComposeBody("");
       setComposeSuccess(t("mesh.composeSuccess"));
     } catch (error) {
-      setComposeError(error instanceof Error ? error.message : t("mesh.composeError"));
+      setComposeError(requestErrorText(error, t("mesh.composeError")));
     } finally {
       window.clearTimeout(timeout);
       setComposeBusy(false);

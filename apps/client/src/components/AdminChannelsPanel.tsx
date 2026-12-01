@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 
 import { t } from "../i18n";
 import { deleteChannelRequest, fetchJson, requestChannel } from "../lib/api";
+import { requestErrorText } from "../lib/request-errors";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CardHeader, SwitchRow } from "./ScreenParts";
 
@@ -99,7 +100,7 @@ export function AdminChannelsPanel({
       })
       .catch((error: unknown) => {
         if (active) {
-          setListError(error instanceof Error ? error.message : t("admin.channelsLoadError"));
+          setListError(requestErrorText(error, t("admin.channelsLoadError")));
         }
       });
 
@@ -131,7 +132,7 @@ export function AdminChannelsPanel({
       setAllowReplies(true);
       setIsPrivate(false);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : t("admin.channelCreateError"));
+      setCreateError(requestErrorText(error, t("admin.channelCreateError")));
     } finally {
       setCreating(false);
     }
@@ -239,7 +240,7 @@ function AdminChannelRow({
       onApply(updated);
       setName(updated.name);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t("admin.channelUpdateError"));
+      setError(requestErrorText(requestError, t("admin.channelUpdateError")));
     } finally {
       setBusy(false);
     }
@@ -344,7 +345,7 @@ function AdminChannelRow({
       await deleteChannelRequest(channel.id);
       onRemove(channel.id);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t("admin.channelUpdateError"));
+      setError(requestErrorText(requestError, t("admin.channelUpdateError")));
     } finally {
       // Symmetric with `patch()`: on success the row unmounts anyway, and a no-op state set on an
       // unmounted component is harmless — while a future kept-mounted row won't wedge as busy.
