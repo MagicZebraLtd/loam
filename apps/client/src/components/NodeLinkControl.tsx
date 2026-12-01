@@ -5,6 +5,7 @@ import { errorText, t } from "../i18n";
 import { safeQrSvg } from "../lib/qr";
 import { displayTime } from "../lib/message-format";
 import { encryptedFetch, inviteQrHostKey, joinQrUrl } from "../lib/transport";
+import { requestErrorText } from "../lib/request-errors";
 
 /**
  * "Link another node" for the admin sync panel (server `sync-links.ts`): an admin deliberately shows a
@@ -46,7 +47,7 @@ export function NodeLinkControl({ joinUrl }: { joinUrl?: string }) {
       }
       setShown(parsed.data);
     } catch (showError) {
-      setError(showError instanceof Error ? showError.message : t("admin.syncRunError"));
+      setError(requestErrorText(showError, t("admin.syncRunError")));
     } finally {
       setBusy(false);
     }

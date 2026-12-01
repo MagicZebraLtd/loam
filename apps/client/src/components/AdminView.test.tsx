@@ -231,6 +231,138 @@ describe("AdminView", () => {
     expect((host.querySelector("#admin-security select") as HTMLSelectElement).value).toBe("hardened");
   });
 
+  /** Choose a security profile in the Security section's first select. */
+  function chooseProfile(host: HTMLElement, profile: string): void {
+    const select = host.querySelector("#admin-security select") as HTMLSelectElement;
+    select.value = profile;
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  /** What the form shows for the three settings a named profile manages. */
+  function profileAxesShown(host: HTMLElement): { join: string; ttlMinutes: string; killSwitch: boolean } {
+    const selects = host.querySelectorAll<HTMLSelectElement>("#admin-security select");
+    return {
+      join: selects[1]!.value,
+      ttlMinutes: (host.querySelector('#admin-security input[type="number"]') as HTMLInputElement).value,
+      killSwitch: host.querySelectorAll<HTMLInputElement>("#admin-danger input.toggle")[0]!.checked,
+    };
+  }
+
+  it("puts the form's own settings back when the admin looks at a profile and returns to Custom", async () => {
+    const node = stubConfigNode({ ...config, access: { joinPolicy: "approval" }, killSwitch: { enabled: true, requireConfirmation: true } });
+    const host = mount(<AdminView currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "approval", ttlMinutes: "", killSwitch: true });
+
+    // Looking at Hardened, then Open, shows what each would enforce.
+    chooseProfile(host, "hardened");
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "approval", ttlMinutes: "60", killSwitch: true });
+    chooseProfile(host, "open");
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "open", ttlMinutes: "", killSwitch: false });
+
+    // Back to Custom: the settings the form held before the first preset.
+    chooseProfile(host, "custom");
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "approval", ttlMinutes: "", killSwitch: true });
+
+    // Saving something else sends only that.
+    typeName(host, "Renamed Node");
+    await flush();
+    (host.querySelector(".save-bar button") as HTMLButtonElement).click();
+    await flush();
+    expect(node.patches).toEqual([{ node: { name: "Renamed Node" } }]);
+  });
+
+  it("keeps an unsaved edit to a profile-managed setting across a look at a profile", async () => {
+    stubConfigNode(config);
+    const host = mount(<AdminView currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);
+    await flush();
+    const ttl = host.querySelector('#admin-security input[type="number"]') as HTMLInputElement;
+    ttl.value = "30";
+    ttl.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+
+    chooseProfile(host, "hardened");
+    await flush();
+    chooseProfile(host, "custom");
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "open", ttlMinutes: "30", killSwitch: false });
+  });
+
+  it("returns to Custom with a setting another admin saved while the admin was looking at a profile", async () => {
+    const node = stubConfigNode(config);
+    const host = mount(<AdminView configVersion={0} currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);
+    await flush();
+    chooseProfile(host, "hardened");
+    await flush();
+
+    // Another admin saves a 30-minute limit, and the page takes it in.
+    node.config = { ...node.config, retention: { messageTtlMs: 1_800_000 } };
+    render(
+      <LocationProvider>
+        <AdminView configVersion={1} currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />
+      </LocationProvider>,
+      host,
+    );
+    await flush();
+
+    chooseProfile(host, "custom");
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "open", ttlMinutes: "30", killSwitch: false });
+    typeName(host, "Renamed Node");
+    await flush();
+    (host.querySelector(".save-bar button") as HTMLButtonElement).click();
+    await flush();
+    expect(node.patches).toEqual([{ node: { name: "Renamed Node" } }]);
+  });
+
+  it("uses the saved settings for Custom when the form was loaded under a named profile", async () => {
+    const hardened = {
+      ...config,
+      security: { ...config.security, profile: "hardened" },
+      access: { joinPolicy: "approval" },
+      retention: { messageTtlMs: 3_600_000 },
+      killSwitch: { enabled: true, requireConfirmation: true },
+    } as LoamConfig;
+    stubConfigNode(hardened);
+    const host = mount(<AdminView currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);
+    await flush();
+    chooseProfile(host, "custom");
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "approval", ttlMinutes: "60", killSwitch: true });
+  });
+
+  it("offers the reset, and asks for the typed word, by the saved settings, not unsaved switches", async () => {
+    const node = stubConfigNode(config);
+    const host = mount(<AdminView currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);
+    await flush();
+    const wipeButton = (): HTMLButtonElement | undefined =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("#admin-danger button")).find((button) => button.textContent === "Wipe this node now");
+
+    // Switching the reset on without saving offers nothing to press: the node would refuse it.
+    const enable = host.querySelectorAll<HTMLInputElement>("#admin-danger input.toggle")[0]!;
+    enable.checked = true;
+    enable.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(wipeButton()).toBeUndefined();
+
+    // Saved on with the typed word required; an unsaved switch turning the word off still asks for it.
+    node.config = { ...node.config, killSwitch: { enabled: true, requireConfirmation: true } };
+    const saved = mount(<AdminView currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);
+    await flush();
+    const requireWord = saved.querySelectorAll<HTMLInputElement>("#admin-danger input.toggle")[1]!;
+    requireWord.checked = false;
+    requireWord.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    Array.from(saved.querySelectorAll<HTMLButtonElement>("#admin-danger button"))
+      .find((button) => button.textContent === "Wipe this node now")!
+      .click();
+    await flush();
+    expect(saved.querySelector('[role="alertdialog"] input')).not.toBeNull();
+  });
+
   it("re-reads the config when the node says it changed, keeping the admin's unsaved edits", async () => {
     const node = stubConfigNode(config);
     const host = mount(<AdminView configVersion={0} currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);

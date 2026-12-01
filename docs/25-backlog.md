@@ -42,14 +42,17 @@ Written for the release after 0.7.0 (27 November 2026) and kept for the ones aft
 3. **Hand checks** (docs/21), above all the two "Updating over the last release" ones: no test covers an
    installed app meeting the new one.
 4. **Tag.** Both workflows start on the tag and attach to one Release. The first to finish (the APK, about
-   half an hour) creates it, and GitHub makes it "Latest" at once with empty notes. Until the desktop workflow
-   finishes (notarizing the Mac apps has taken close to an hour), the website's five desktop download links
-   return 404, and they stay broken if a desktop job fails. Two ways to shrink that: tag `vX.Y.Z-rc.1`
-   first (a pre-release is never "Latest", and it exercises signing, notarization, attestation and the
-   release job end to end; it uses up one `versionCode`, so the final needs a higher one), or tag when you
-   can watch both runs and re-run a failed job straight away.
-5. **Check the Release**: the APK and five installers, each with its `.sha256`, 12 files. `spctl --assess`
-   one of the DMGs. Paste the changelog section in as the Release notes, "Before you update" first.
+   half an hour) creates it with empty notes, published but not "Latest": each release job ends with a step
+   that marks the Release as Latest only once all 12 files are attached, so the job that runs second does
+   it. Until then the website's download links and the apps' update checks keep pointing at the previous
+   release, and they stay there if a workflow fails (re-run the failed job; its release job then finishes
+   the marking). That step has never run: after both workflows end, check the Release shows "Latest", and
+   if it doesn't, run `gh release edit vX.Y.Z --latest`. To rehearse signing, notarization, attestation and
+   the release jobs first, tag `vX.Y.Z-rc.1`: it is published as a pre-release, which is never Latest (so
+   the marking step is skipped), and it uses up one `versionCode`, so the final needs a higher one.
+5. **Check the Release**: the APK and five installers, each with its `.sha256`, 12 files, and "Latest".
+   `spctl --assess` one of the DMGs. Paste the changelog section in as the Release notes, "Before you
+   update" first.
 6. **`npm publish` from `cli/`.** npm has 0.6.0: 0.7.0 was never published there.
 7. **Play**: upload the bundle (`loam-host-aab`, a workflow artifact of the tag build). When it is live,
    change the Data safety form to the answers in docs/30 ("Encrypted in transit: Yes").

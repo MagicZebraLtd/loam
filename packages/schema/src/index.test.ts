@@ -544,6 +544,35 @@ describe("schema refinements", () => {
       const stored = MessageSchema.parse({ ...request, id: "msg_1", authorId: "user.2", createdAt: 1 });
       expect(stored).not.toHaveProperty("assistantDestinationRevision");
     });
+
+    it("carries a clientMessageId of 16 to 64 base64url characters on posts, replies and DMs, never on the stored message", () => {
+      const requests = [
+        { type: "channelPost", channelId: "chn_general", body: "hi" },
+        { type: "channelReply", channelId: "chn_general", parentMessageId: "msg_1", body: "hi" },
+        { type: "dm", recipientUserId: "user.1", body: "hi" },
+      ];
+      for (const request of requests) {
+        for (const clientMessageId of ["a".repeat(16), "A-_9".repeat(16)]) {
+          const parsed = MessageCreateRequestSchema.parse({ ...request, clientMessageId });
+          expect(parsed).toMatchObject({ clientMessageId });
+          const stored = MessageSchema.parse({ ...parsed, id: "msg_2", authorId: "user.2", createdAt: 1 });
+          expect(stored).not.toHaveProperty("clientMessageId");
+        }
+        for (const clientMessageId of ["a".repeat(15), "a".repeat(65), `${"a".repeat(20)}.`, `${"a".repeat(20)}=`, 12345678901234567]) {
+          expect(MessageCreateRequestSchema.safeParse({ ...request, clientMessageId }).success).toBe(false);
+        }
+      }
+    });
+
+    it("ignores a clientMessageId on a reaction: a reaction toggles, so it is never replayed", () => {
+      const parsed = MessageCreateRequestSchema.parse({
+        type: "reaction",
+        targetMessageId: "msg_1",
+        reaction: "👍",
+        clientMessageId: "a".repeat(22),
+      });
+      expect(parsed).not.toHaveProperty("clientMessageId");
+    });
   });
 
   describe("SyncAttachmentResponseSchema.data (standard base64)", () => {

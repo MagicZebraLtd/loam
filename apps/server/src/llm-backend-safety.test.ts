@@ -461,8 +461,10 @@ describe("the saved API key and the address it was saved for", () => {
     return (await app.server.inject({ method: "GET", url: "/api/admin/config", headers: { cookie } })).json();
   }
 
+  /** The key the stored row holds. A cleared key is stored as "" (config.ts `configRowJson`), read here as none. */
   function storedKey(app: LoamApp): string | undefined {
-    return (JSON.parse(app.store.getConfigValue("config") ?? "{}") as { llm?: { openai?: { apiKey?: string } } }).llm?.openai?.apiKey;
+    const key = (JSON.parse(app.store.getConfigValue("config") ?? "{}") as { llm?: { openai?: { apiKey?: string } } }).llm?.openai?.apiKey;
+    return key || undefined;
   }
 
   async function patch(app: LoamApp, cookie: string, payload: Record<string, unknown>) {

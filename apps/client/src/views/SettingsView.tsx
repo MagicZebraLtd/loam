@@ -15,6 +15,7 @@ import { t } from "../i18n";
 import { CONTACT_EMAIL, WEBSITE } from "../lib/contact";
 import { safeQrSvg } from "../lib/qr";
 import { fingerprint, getHostKeyMismatch, inviteQrHostKey, isSessionQrVerified, joinQrUrl } from "../lib/transport";
+import { requestErrorText } from "../lib/request-errors";
 
 /** The slice of the app's node config the settings screen reads (the join URL, version and flags). */
 export type SettingsConfig = {
@@ -149,7 +150,7 @@ export function SettingsView({
     try {
       await onUpdateCurrentUser(update);
     } catch (error) {
-      setProfileError(error instanceof Error ? error.message : t("settings.profileError"));
+      setProfileError(requestErrorText(error, t("settings.profileError")));
     } finally {
       setSaving(false);
     }
@@ -394,7 +395,7 @@ function AdminAccessPanel({
       await onClaimAdmin(secret.trim());
       setSecret("");
     } catch (error) {
-      setClaimError(error instanceof Error ? error.message : t("settings.claimError"));
+      setClaimError(requestErrorText(error, t("settings.claimError")));
     } finally {
       setClaiming(false);
     }

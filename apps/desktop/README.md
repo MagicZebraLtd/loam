@@ -30,7 +30,8 @@ pnpm --filter @loam/desktop typecheck
 pnpm --filter @loam/desktop test
 ```
 
-`ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install` skips the ~100 MB Electron download where you will not run it.
+`pnpm install` does not download Electron (the package has no postinstall since Electron 45, and no longer reads
+`ELECTRON_SKIP_BINARY_DOWNLOAD`). The ~100 MB binary is fetched the first time you run `pnpm dev` or anything else that starts Electron.
 `dev` keeps its data in a separate `LOAM (development)` folder, so it never touches a real network.
 
 ## Build an installer

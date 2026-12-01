@@ -2396,3 +2396,111 @@ describe("review fixes 2026-09-04 (client transport) — round 2: a broken pin f
     });
   });
 });
+
+describe("the handshake and the identity resume give up after the usual time limit", () => {
+  /** What a real fetch does with a request the node never answers: wait, and fail once its signal aborts. */
+  function hangUntilAborted(init?: RequestInit): Promise<Response> {
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("signal is aborted without reason", "AbortError")));
+    });
+  }
+
+  /** How a call ended, or "pending". */
+  function track(promise: Promise<unknown>): { outcome: string } {
+    const state = { outcome: "pending" };
+    promise.then(
+      () => (state.outcome = "resolved"),
+      (error: unknown) => (state.outcome = (error as { name?: string }).name ?? "rejected"),
+    );
+    return state;
+  }
+
+  beforeEach(() => {
+    resetTransportStateForTests();
+    localStorage.clear();
+    window.location.hash = "";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    window.location.hash = "";
+  });
+
+  it("a handshake the node never answers fails as a network error after 10 seconds", async () => {
+    const host = createTransportIdentity();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => hangUntilAborted(init)));
+
+    const call = track(ensureSession("optional", host.publicKey));
+    await vi.advanceTimersByTimeAsync(9_900);
+    expect(call.outcome).toBe("pending");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(call.outcome).toBe("AbortError");
+  });
+
+  it("a resume the node never answers fails as a network error after 10 seconds", async () => {
+    const host = createTransportIdentity();
+    window.location.hash = `#k=${host.publicKey}`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/transport/handshake") {
+          return new Response(JSON.stringify(handshakeResponseBody(host.secretKey, host.publicKey, String(init?.body)).json), { status: 200 });
+        }
+        return hangUntilAborted(init);
+      }),
+    );
+    await ensureSession("required", host.publicKey);
+
+    const call = track(resumeIdentity());
+    await vi.advanceTimersByTimeAsync(9_900);
+    expect(call.outcome).toBe("pending");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(call.outcome).toBe("AbortError");
+  });
+
+  /** An answer whose headers arrive but whose body never does, until the request's signal aborts. */
+  function stalledBody(init: RequestInit | undefined, headers: Record<string, string> = {}): Response {
+    return { ok: true, status: 200, headers: new Headers(headers), json: () => hangUntilAborted(init) } as unknown as Response;
+  }
+
+  it("a handshake whose body stalls after the headers fails as a network error, not a bad answer", async () => {
+    const host = createTransportIdentity();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => stalledBody(init)));
+
+    const call = track(ensureSession("optional", host.publicKey));
+    await vi.advanceTimersByTimeAsync(10_100);
+    expect(call.outcome).toBe("AbortError");
+  });
+
+  it("a resume whose body stalls after the headers fails as a network error and keeps the identity token", async () => {
+    const host = createTransportIdentity();
+    window.location.hash = `#k=${host.publicKey}`;
+    seedTokenRecord(host.publicKey, "a-stored-identity-token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/transport/handshake") {
+          return new Response(JSON.stringify(handshakeResponseBody(host.secretKey, host.publicKey, String(init?.body)).json), { status: 200 });
+        }
+        return stalledBody(init, { "x-loam-enc": "1" });
+      }),
+    );
+    await ensureSession("required", host.publicKey);
+
+    const call = track(resumeIdentity());
+    await vi.advanceTimersByTimeAsync(10_100);
+    expect(call.outcome).toBe("AbortError");
+    expect(storedTokenRecord()).toEqual({ k: host.publicKey, t: "a-stored-identity-token" });
+    expect(isHostKeyPinBroken()).toBe(false);
+  });
+
+  it("a handshake answer that isn't JSON is still a bad answer", async () => {
+    const host = createTransportIdentity();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 200 })));
+
+    await expect(ensureSession("optional", host.publicKey)).rejects.toThrow("invalid response");
+  });
+});

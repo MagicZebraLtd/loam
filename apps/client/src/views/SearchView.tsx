@@ -12,6 +12,7 @@ import { fetchJson } from "../lib/api";
 import { markdownToPlainText } from "../lib/markdown";
 import { bodyFor, displayTime } from "../lib/message-format";
 import { nodeNow, RETENTION_PRUNE_INTERVAL_MS } from "../lib/retention";
+import { requestErrorText } from "../lib/request-errors";
 import {
   applySearchChange,
   pruneExpiredResults,
@@ -160,7 +161,7 @@ export function SearchView({
       if (refresh) {
         setShown(undefined);
       }
-      setError(searchError instanceof Error ? searchError.message : t("search.error"));
+      setError(requestErrorText(searchError, t("search.error")));
     } finally {
       if (inFlightRef.current === request) {
         inFlightRef.current = undefined;

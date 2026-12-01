@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { t } from "../i18n";
 import { encodeCanvasUnderLimit, type EncodingAttempt } from "../lib/image-encoding";
 import { clamp } from "../lib/numbers";
+import { requestErrorText } from "../lib/request-errors";
 
 const AVATAR_OUTPUT_SIZE = 256;
 const AVATAR_MAX_UPLOAD_BYTES = 128 * 1024;
@@ -359,7 +360,7 @@ export function AvatarImageEditor({ disabled, onUpload }: AvatarImageEditorProps
       const blob = await avatarBlob(image, crop);
       await onUpload(blob);
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : t("avatarEditor.uploadError"));
+      setError(requestErrorText(nextError, t("avatarEditor.uploadError")));
     } finally {
       setUploading(false);
     }

@@ -178,6 +178,55 @@ export function mergeConfig(base: LoamConfig, update: LoamConfigUpdate): LoamCon
 }
 
 /**
+ * The `config` row for a full config. `JSON.stringify` leaves out a key whose value is `undefined`, and the
+ * row is layered over config.json as a partial update, so a row without the key let the file's value back in
+ * at the next start: a retention time, panic token, admin passphrase, sync token, chat service key or system
+ * prompt an admin had cleared returned after a restart (the retention sweep then deleted kept messages, and
+ * a removed panic token wiped the node again). Each of those is written as its explicit clear, which
+ * `LoamConfigUpdateSchema` accepts and `mergeConfig` applies.
+ *
+ * @param config - The full configuration to store
+ * @returns The JSON for the `config` row
+ */
+export function configRowJson(config: LoamConfig): string {
+  return JSON.stringify({
+    ...config,
+    llm: {
+      ...config.llm,
+      ollama: { ...config.llm.ollama, systemPrompt: config.llm.ollama.systemPrompt ?? "" },
+      openai: { ...config.llm.openai, apiKey: config.llm.openai.apiKey ?? "" },
+    },
+    admin: { ...config.admin, passphrase: config.admin.passphrase ?? "" },
+    killSwitch: { ...config.killSwitch, panicToken: config.killSwitch.panicToken ?? "" },
+    retention: { ...config.retention, messageTtlMs: config.retention.messageTtlMs ?? null },
+    sync: { ...config.sync, token: config.sync.token ?? "" },
+  });
+}
+
+/**
+ * The settings config.json gives that the stored row explicitly clears (see `configRowJson`), by their
+ * config path. The row wins, as it does for every other key once an admin has saved; boot logs these so an
+ * operator who added one to the file afterwards learns why it has no effect.
+ *
+ * @param file - The update config.json parsed to
+ * @param row - The update the stored row parsed to
+ * @returns The paths set in the file and cleared in the row
+ */
+export function clearedOverFile(file: LoamConfigUpdate, row: LoamConfigUpdate): string[] {
+  const candidates: [string, unknown, unknown][] = [
+    ["retention.messageTtlMs", file.retention?.messageTtlMs, row.retention?.messageTtlMs],
+    ["killSwitch.panicToken", file.killSwitch?.panicToken, row.killSwitch?.panicToken],
+    ["admin.passphrase", file.admin?.passphrase, row.admin?.passphrase],
+    ["sync.token", file.sync?.token, row.sync?.token],
+    ["llm.openai.apiKey", file.llm?.openai?.apiKey, row.llm?.openai?.apiKey],
+    ["llm.ollama.systemPrompt", file.llm?.ollama?.systemPrompt, row.llm?.ollama?.systemPrompt],
+  ];
+  return candidates
+    .filter(([, fromFile, fromRow]) => fromFile !== undefined && fromFile !== null && fromFile !== "" && (fromRow === null || fromRow === ""))
+    .map(([path]) => path);
+}
+
+/**
  * Repair values that older builds accepted but the current schema refuses, BEFORE a config layer is
  * validated — so upgrading a node never turns a once-valid config.json / persisted row into a boot
  * failure. Each repair is reported so the caller can log it. Operates on raw parsed JSON (mutated in

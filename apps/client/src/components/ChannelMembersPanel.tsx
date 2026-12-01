@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { errorText, t } from "../i18n";
 import { fetchJson, parseUserList, requestChannel, requestJson, REQUEST_TIMEOUT_MS } from "../lib/api";
 import { encryptedFetch } from "../lib/transport";
+import { requestErrorText } from "../lib/request-errors";
 import { Avatar } from "./Avatar";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -66,7 +67,7 @@ export function ChannelMembersPanel({
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : t("members.loadError"));
+          setError(requestErrorText(loadError, t("members.loadError")));
         }
       });
 
@@ -92,7 +93,7 @@ export function ChannelMembersPanel({
       .catch((loadError: unknown) => {
         if (active) {
           setJoinRequests([]);
-          setError(loadError instanceof Error ? loadError.message : t("members.loadError"));
+          setError(requestErrorText(loadError, t("members.loadError")));
         }
       });
     return () => {
@@ -109,7 +110,7 @@ export function ChannelMembersPanel({
       });
       onChannelUpsert([updated]);
     } catch (toggleError) {
-      setError(toggleError instanceof Error ? toggleError.message : t("members.updateError"));
+      setError(requestErrorText(toggleError, t("members.updateError")));
     } finally {
       setBusy(false);
     }
@@ -127,7 +128,7 @@ export function ChannelMembersPanel({
       onChannelUpsert([updated]);
       setJoinRequests((previous) => previous.filter((user) => user.id !== userId));
     } catch (approveError) {
-      setError(approveError instanceof Error ? approveError.message : t("members.approveError"));
+      setError(requestErrorText(approveError, t("members.approveError")));
     } finally {
       setBusy(false);
     }
@@ -140,7 +141,7 @@ export function ChannelMembersPanel({
       await requestJson("DELETE", `/api/channels/${encodeURIComponent(channel.id)}/join-requests/${encodeURIComponent(userId)}`);
       setJoinRequests((previous) => previous.filter((user) => user.id !== userId));
     } catch (denyError) {
-      setError(denyError instanceof Error ? denyError.message : t("members.denyError"));
+      setError(requestErrorText(denyError, t("members.denyError")));
     } finally {
       setBusy(false);
     }
@@ -163,7 +164,7 @@ export function ChannelMembersPanel({
       onChannelUpsert([updated]);
       setInviteId("");
     } catch (inviteError) {
-      setError(inviteError instanceof Error ? inviteError.message : t("members.inviteError"));
+      setError(requestErrorText(inviteError, t("members.inviteError")));
     } finally {
       setBusy(false);
     }
@@ -182,7 +183,7 @@ export function ChannelMembersPanel({
       );
       onChannelUpsert([updated]);
     } catch (transferError) {
-      setError(transferError instanceof Error ? transferError.message : t("members.transferError"));
+      setError(requestErrorText(transferError, t("members.transferError")));
     } finally {
       setBusy(false);
     }
@@ -221,7 +222,7 @@ export function ChannelMembersPanel({
       ]);
       setMembers((previous) => previous.filter((member) => member.id !== userId));
     } catch (removeError) {
-      setError(removeError instanceof Error ? removeError.message : t("members.removeError"));
+      setError(requestErrorText(removeError, t("members.removeError")));
     } finally {
       window.clearTimeout(timeout);
       setBusy(false);

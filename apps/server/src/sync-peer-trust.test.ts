@@ -286,7 +286,8 @@ describe("attachment fetches from an encrypted peer", () => {
     expect(attachmentRequests(peer)).toBe(8);
     // Every fetch failed (over the cap) and was queued for the retry pass.
     expect(app.store.loadMissingAttachments()).toHaveLength(8);
-  });
+    // Seals tens of megabytes in JavaScript: a few seconds on an idle machine, past the 5 s default on a busy one.
+  }, 60_000);
 
   it("count toward the budget: twenty over-cap answers spend it, and the round stops fetching", async () => {
     const junk = { data: "A".repeat(3 * 1024 * 1024) };
@@ -304,5 +305,5 @@ describe("attachment fetches from an encrypted peer", () => {
       expect(hasMessage(app, `msg_${index}`)).toBe(true);
     }
     expect(app.store.loadMissingAttachments()).toHaveLength(20);
-  });
+  }, 60_000);
 });

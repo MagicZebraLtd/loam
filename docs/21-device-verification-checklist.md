@@ -166,6 +166,16 @@ adb install -r apps/app/loam-host.apk
 
 ## 4. Recovery paths
 
+- [ ] **A new network interrupted before it starts** (new in 0.8.0, never run on a phone). On a phone with a
+  Community network that has messages: Start a new network, hold, pick Private, name it "Test", Start. Within
+  two seconds, before the host screen is ready, run `adb shell am force-stop com.loamnet.app`. Reopen:
+  expect "Welcome back" offering to continue "Test". Tap it. The old messages are gone and the network has
+  the Private settings (people wait for approval, no presence dots); `adb logcat | grep LOAM-SETUP` shows
+  "new network applied". Reopen once more: Continue works and no new-network line appears.
+- [ ] **An Emergency Reset that can't finish, from the host menu** (new in 0.8.0, never run on a phone; debug
+  build). Post an attachment, then `adb shell run-as com.loamnet.app chmod 500 files/loam/attachments`. Host
+  menu, Emergency reset, hold. The reset screen stays up with its "reopen to finish" text and Close; the
+  boot error screen must not replace it. `chmod 700` the folder again, tap Close, reopen: the erase finishes.
 - [ ] **Locked / unreadable DB.** Put the store into a state it cannot open under the current mode (e.g. wrong
   mode after a manual change). The app shows the locked / recovery screen rather than crashing, and the
   "preserve old DB and start fresh" option round-trips (old data set aside recoverably, fresh DB opens).

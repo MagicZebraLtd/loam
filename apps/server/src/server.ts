@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildApp } from "./app.js";
+import { DataDirInUseError, lockDataDir } from "./data-dir-lock.js";
 import { parseDbEncryptionMode, parsePort, resolveDbEncryptionMode } from "./embedded.js";
 import { resolveLanIPv4 } from "./net.js";
 
@@ -65,6 +66,15 @@ if (ephemeralDbKey && parsedDbEncryptionMode !== undefined && parsedDbEncryption
 }
 const dbEncryptionMode = resolveDbEncryptionMode(parsedDbEncryptionMode, process.env.LOAM_DB_KEY);
 
+// One node per data folder (data-dir-lock.ts), taken before anything in it is opened or deleted.
+const dataDirLock = await lockDataDir(dataDir).catch((error: unknown) => {
+  if (error instanceof DataDirInUseError) {
+    console.error(`${error.message} Stop it first, or set LOAM_DATA_DIR to another folder.`);
+    process.exit(1);
+  }
+  throw error;
+});
+
 const app = await buildApp({
   dataDir,
   configPath: process.env.LOAM_CONFIG_FILE,
@@ -85,7 +95,10 @@ if (app.adminSetupCode) {
 }
 
 function shutdown(): void {
-  void app.close().finally(() => process.exit(0));
+  void app.close().finally(() => {
+    dataDirLock.release();
+    process.exit(0);
+  });
 }
 
 process.on("SIGINT", shutdown);

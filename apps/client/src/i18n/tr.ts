@@ -446,6 +446,8 @@ export const tr: Translation = {
   "app.sendInvalidPayload": "Mesaj gönderilemedi: geçersiz yanıt.",
   "app.attachmentUnrecognised": "Sunucu tanınmayan bir ek döndürdü.",
   "app.serverUnreachable": "LOAM sunucusuna ulaşılamadı.",
+  "app.networkUnreachable": "Şu anda ağa ulaşılamıyor. LOAM denemeye devam ediyor.",
+  "app.sendUnreachable": "Şu anda ağa ulaşılamıyor. Mesajınız hâlâ yazma kutusunda. Bağlandığınızda yeniden gönderin.",
   "app.messagesLoadError": "Mesajlar yüklenemedi.",
 
   "gate.deviceWipedTitle": "Cihaz silindi",
@@ -461,7 +463,7 @@ export const tr: Translation = {
   "join.linkCodeOpened": "Bu QR kodu başka bir LOAM düğümünü bu ağa bağlar. Katılma kodu değildir, bu yüzden hiçbir şey bağlanmadı. Üye olarak katıldınız.",
   "gate.connection": "Bağlantı: {status}",
   "gate.needsQrTitle": "Güvenli bağlanmak için katılım QR kodunu tarayın",
-  "gate.needsQrBody": "Bağlanmak için bu düğümün katılım QR kodunu cihazınızla tarayın. Güvenli başka bir yol yok.",
+  "gate.needsQrBody": "Bağlanmak için bu düğümün katılım QR kodunu tarayın. Tarama yapamayan bir cihazda, sunucunun paylaştığı katılım bağlantısının tamamını açın; yalnızca adres yetmez.",
 
   "confirm.deleteMessage": "Bu mesaj silinsin mi? Bu geri alınamaz.",
   "confirm.deleteMessageTitle": "Mesajı sil",

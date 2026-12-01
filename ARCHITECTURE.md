@@ -44,7 +44,7 @@ is `pnpm@10.30.2`.
 | `packages/avatar` | `@loam/avatar`: a deterministic SVG avatar from an id (face, initial or pattern mode). |
 | `packages/qr` | `@loam/qr`: a dependency-free QR encoder with SVG and terminal renderers. |
 | `packages/tui` | `@loam/tui`: the `loamnet` terminal screen (join QR, activity, people, settings, debug, kiosk mode). |
-| `cli` | The `loamnet` npm package: `bin/loam.js` boots the bundled server and web client from one command. |
+| `cli` | The `loamnet` npm package (command `loam`): `bin/loam.js` boots the bundled server and web client from one command and opens the `packages/tui` terminal screen on a terminal. |
 | `scripts` | `dev.ts` (the root dev launcher), `build-cli.mjs`, `cli-smoke.mjs`, `check-versions.mjs` and its test. |
 
 ## How a message flows
@@ -80,7 +80,7 @@ write, broadcast.
 ## The schema contract
 
 `packages/schema` is the single source of truth for everything on the wire: `Message` (a discriminated
-union on `type`: `channelPost`, `channelReply`, `dm`, `reaction`), the `MessageCreateRequest` union
+union on `type`: `channelPost`, `channelReply`, `dm`, `reaction` and `sealed`, the mesh mail), the `MessageCreateRequest` union
 clients post, `Channel` with its `visibility` and private roster, `User`, `NetworkConfig` (the flags sent
 to clients), `LoamConfig` and its PATCH shape, the LLM `StreamEvent`, and `IdSchema` (ids are capped at
 `ID_MAX_LENGTH`, 128). Both ends validate with the same Zod schemas: the server at every route boundary
@@ -109,6 +109,7 @@ and hands it to the sibling modules:
 | `sync.ts`, `mesh.ts`, `llm.ts` | Node-to-node sync; the sealed-mail mesh layer; the LLM assistant. |
 | `routes-session.ts`, `routes-users.ts`, `routes-channels.ts`, `routes-messages.ts`, `routes-sync-mesh.ts`, `routes-admin.ts` | REST routes by domain (users also covers moderation, reports, join approval, typing and attachments). |
 | `db.ts` | The `LoamStore` data-access layer and `openStore()`. |
+| `host-api.ts`, `admin-links.ts`, `invites.ts`, `sync-links.ts`, `sync-transport.ts`, `rate-limit.ts`, `static-files.ts`, `net.ts` | The in-process host API the terminal UI drives, one-time admin claim codes, rotating invite codes, sync link codes, the sync puller's transport client, the rate limiter, static file serving, and join-address selection. |
 | `config.ts`, `secrets.ts`, `identity.ts`, `media.ts`, `ids.ts`, `defaults.ts`, `errors.ts`, `types.ts`, `boot-bridge.ts` | Pure helpers with no closure state. |
 | `server.ts`, `embedded.ts`, `embedded-main.ts` | Entry points: the plain process, the library entry (`startEmbeddedServer`) used by the CLI, the desktop app and the Android launcher, and the Android bundle entry. |
 
@@ -163,9 +164,11 @@ poster shows up as a different emoji fingerprint.
 
 Two postures are operator-settable (`security.transportEncryption`). `optional`, the default, encrypts
 every client that joined by QR but still accepts a plaintext client that typed the address by hand;
-paths and image bytes stay in clear. `required` refuses plaintext clients, tunnels every request through
-`POST /api/transport/tunnel` so paths are hidden, and serves avatars and attachments only through the
-tunnel. The `hardened` security profile forces `required`; `open` and `standard` force `optional`. `off`
+a client that typed the address sends paths in clear and loads images in clear, while a client that joined
+by QR is bound to a session and tunnels every request, images included. `required` refuses plaintext
+clients, tunnels every request through `POST /api/transport/tunnel` so paths are hidden, and serves
+avatars and attachments only through the tunnel. The Android host always runs in `required` mode
+(`LOAM_REQUIRE_TRANSPORT_ENCRYPTION=1` in `nodejs-project-template/main.js`), whatever the profile. The `hardened` security profile forces `required`; `open` and `standard` force `optional`. `off`
 is not operator-settable: the only plaintext path is Developer Mode (`LOAM_DEV_MODE=1`, refused when
 `NODE_ENV=production`, announced to every client with a red banner). A `#k=` fragment establishes a
 pin; a different key is never swapped in silently, only offered once the pinned key stops working and
@@ -200,7 +203,8 @@ unencrypted. See `docs/01-sqlite-migration.md`.
 `executeKillSwitch()` in `apps/server/src/kill-switch.ts` (user-facing copy says Emergency Reset; config
 and routes say `killSwitch`, `POST /api/admin/kill-switch` and `POST /api/panic`) deletes avatars and
 attachments, invalidates every session, broadcasts a `wipe` event so connected clients purge IndexedDB,
-localStorage and caches, closes the sockets and re-seeds defaults; config survives. On an encrypted
+localStorage and caches, closes the sockets and re-seeds defaults; config survives, but sync is paused (`sync.enabled` off, peers kept) and a note records it until an
+admin turns sync on again, so a linked peer cannot hand the wiped posts back. On an encrypted
 store it closes the database, deletes the files and, in ephemeral mode, rotates to a fresh key, which
 makes any remnants on flash unreadable. On a plaintext store it is a logical `DELETE`, not secure
 erasure. A client that was offline during the wipe sees on reconnect that its server-confirmed identity
@@ -234,9 +238,11 @@ procedure and the register of what is stubbed.
 
 ## The client
 
-`apps/client` is Preact with `preact-iso` for routing. `parseRoute` in `src/lib/protocol.ts` maps paths
-to a `RouteState`: `/channels`, `/channel/:id`, `/channel/:id/thread/:tid`, `/dm/:id`, `/settings`,
-`/admin`, `/people`, `/search`, `/mesh`, `/rules` and `/privacy`. State is plain `useState` inside
+`apps/client` is Preact with its own small router (`src/lib/location.tsx`). Routes live in the URL
+fragment (`/#/channel/:id`), so a reload asks the server only for `GET /`. `parseRoute` in
+`src/lib/protocol.ts` maps the route in the fragment to a `RouteState`: `/channels`, `/channel/:id`,
+`/channel/:id/thread/:tid`, `/dm/:id`, `/settings`, `/admin`, `/people`, `/search`, `/mesh`, `/rules` and
+`/privacy`. State is plain `useState` inside
 `LoamApp` in `src/app.tsx`; there is no store library. Screens live in `src/views/`, components in
 `src/components/` (`ConversationView` with its `MessageList` and `ThreadPanel`, `Sidebar`, `AdminView`,
 `WelcomeScreen`, and the `Dialog`, `Menu` and `ScreenHeader` primitives), helpers in `src/lib/`.
@@ -271,7 +277,8 @@ info), `loam-mesh-transport` (the Phase 3 scaffold) and `loam-updates` (update n
 Two hosting modes (`HostMode = 'hotspot' | 'wifi'` in `src/lib/host-mode.ts`, persisted in
 SecureStore): Hotspot raises the phone's own local-only Wi-Fi; Wi-Fi mode advertises the phone's address
 on the network it is already on and never asks for location. The join address is discovered, never
-assumed: Android gives a hotspot a different random address each start, so the native module lists
+assumed: Android gives a hotspot a random address, sticky within one phone boot but liable to change after
+a reboot, so the native module lists
 candidates and `src/lib/hotspot-address.ts` scores them; with no confident pick the join screen shows a
 manual route instead of a guess.
 

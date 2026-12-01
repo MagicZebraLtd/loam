@@ -446,6 +446,8 @@ export const fr: Translation = {
   "app.sendInvalidPayload": "Échec de l’envoi du message : réponse non valide.",
   "app.attachmentUnrecognised": "Le serveur a renvoyé une pièce jointe non reconnue.",
   "app.serverUnreachable": "Impossible de joindre le serveur LOAM.",
+  "app.networkUnreachable": "Le réseau est injoignable pour le moment. LOAM continue d'essayer.",
+  "app.sendUnreachable": "Le réseau est injoignable pour le moment. Votre message est toujours dans la zone de saisie. Renvoyez-le une fois connecté.",
   "app.messagesLoadError": "Impossible de charger les messages.",
 
   "gate.deviceWipedTitle": "Appareil effacé",
@@ -461,7 +463,7 @@ export const fr: Translation = {
   "join.linkCodeOpened": "Ce code QR relie un autre nœud LOAM à ce réseau. Ce n’est pas un code d’accès, donc rien n’a été relié. Vous avez rejoint le réseau en tant que membre.",
   "gate.connection": "Connexion : {status}",
   "gate.needsQrTitle": "Scannez le QR d'accès pour vous connecter en toute sécurité",
-  "gate.needsQrBody": "Scannez le QR d'accès de ce nœud avec votre appareil pour vous connecter. Il n'y a pas d'autre moyen sûr de le faire.",
+  "gate.needsQrBody": "Scannez le QR d'accès de ce nœud pour vous connecter. Sur un appareil qui ne peut pas scanner, ouvrez le lien d'accès complet que partage l'hôte, pas seulement l'adresse.",
 
   "confirm.deleteMessage": "Supprimer ce message ? Cette action est irréversible.",
   "confirm.deleteMessageTitle": "Supprimer le message",

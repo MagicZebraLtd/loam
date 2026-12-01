@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 
 import { t } from "../i18n";
 import { deleteChannelRequest, fetchJson, requestChannel } from "../lib/api";
+import { requestErrorText } from "../lib/request-errors";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CardHeader, SwitchRow } from "./ScreenParts";
 
@@ -33,7 +34,9 @@ export function AdminChannelsPanel({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string>();
 
-  /** Upsert a channel into the local admin list (preserving order) and the sidebar in one step. */
+  /** Upsert a channel into the local admin list (preserving order) and the sidebar in one step. A private
+   * channel the admin is not in stays out of the sidebar: the node never lists it for them, so it would sit
+   * there and open as "not available" (admins manage private channels without reading them, docs/12). */
   const applyChannel = useCallback(
     (channel: Channel) => {
       setAdminChannels((previous) => {
@@ -41,9 +44,15 @@ export function AdminChannelsPanel({
         next.set(channel.id, channel);
         return Array.from(next.values());
       });
-      onChannelUpsert([channel]);
+      const inChannel =
+        channel.visibility !== "private" ||
+        channel.ownerUserId === currentUser.id ||
+        (channel.memberUserIds ?? []).includes(currentUser.id);
+      if (inChannel) {
+        onChannelUpsert([channel]);
+      }
     },
-    [onChannelUpsert],
+    [currentUser.id, onChannelUpsert],
   );
 
   /** Drop a deleted channel from the admin list AND purge it from app state/IndexedDB directly —
@@ -91,7 +100,7 @@ export function AdminChannelsPanel({
       })
       .catch((error: unknown) => {
         if (active) {
-          setListError(error instanceof Error ? error.message : t("admin.channelsLoadError"));
+          setListError(requestErrorText(error, t("admin.channelsLoadError")));
         }
       });
 
@@ -123,7 +132,7 @@ export function AdminChannelsPanel({
       setAllowReplies(true);
       setIsPrivate(false);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : t("admin.channelCreateError"));
+      setCreateError(requestErrorText(error, t("admin.channelCreateError")));
     } finally {
       setCreating(false);
     }
@@ -231,7 +240,7 @@ function AdminChannelRow({
       onApply(updated);
       setName(updated.name);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t("admin.channelUpdateError"));
+      setError(requestErrorText(requestError, t("admin.channelUpdateError")));
     } finally {
       setBusy(false);
     }
@@ -336,7 +345,7 @@ function AdminChannelRow({
       await deleteChannelRequest(channel.id);
       onRemove(channel.id);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t("admin.channelUpdateError"));
+      setError(requestErrorText(requestError, t("admin.channelUpdateError")));
     } finally {
       // Symmetric with `patch()`: on success the row unmounts anyway, and a no-op state set on an
       // unmounted component is harmless — while a future kept-mounted row won't wedge as busy.

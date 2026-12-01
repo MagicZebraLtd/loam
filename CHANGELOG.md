@@ -4,7 +4,7 @@ All notable changes to LOAM are recorded here. LOAM is a local-first, off-grid m
 `README.md` and `MISSION.md`). Format loosely follows [Keep a Changelog](https://keepachangelog.com);
 the project is pre-1.0, so the surface can still change. Dates are UTC.
 
-## [0.8.0] - 2026-11-27
+## [0.8.0] - 2026-12-01
 
 A security and privacy release: the fixes from November's security reviews, external and internal, and from a
 release-readiness review of the result. Every network hosted from the Android app now accepts only
@@ -41,10 +41,28 @@ Google Play bundle is `versionCode` 14.
   computer (use `https://`). On every network, a service that answers with a redirect. On a Private network,
   a `.localhost` name. An admin who moved a chat service to another address earlier has to enter its key
   again.
+- **A setting you cleared in the admin page that `config.json` still gives** came back at every restart on
+  earlier versions: a retention time, the panic token, the sync token, the admin passphrase, the chat
+  service's key or the system prompt. After updating, clear it once more and save. From then on it stays
+  cleared. (docs/12)
+- **`loamnet`: one node per data folder.** A second `loam` on a folder that is already in use now stops with
+  a message instead of starting beside the first. Give a second network its own `--data-dir`.
 - **How to update.** Google Play updates the Android app by itself. The APK from GitHub and the desktop app
   are installed over the old one by hand. For `loamnet`: `npm install -g loamnet`.
 
 ### Security
+- **A panic token, passphrase or sync token removed in the admin page stays removed.** Saved settings left
+  out anything that was cleared, so at the next start the value in `config.json` was back. A removed panic
+  token could erase the network again, and a retention time that had been switched off returned and deleted
+  the messages it was meant to keep. A cleared setting is now stored as cleared, and the node warns at
+  start-up when `config.json` gives a setting the saved ones clear. The same fix stops a Private profile
+  named in `config.json` from bringing its one-hour retention back on a network later saved as Custom.
+  (docs/12)
+- **Two nodes can no longer run on one data folder.** `loamnet` moves to the next port when its own is taken,
+  so a second `loam` in another terminal started a second node on the same database. Neither saw the other's
+  messages, an Emergency Reset on one left the other serving everything, and a second node started with
+  `--encrypt ephemeral` deleted the database the first was using. The second start is now refused. The bare
+  server does the same. (docs/12)
 - **A reply can no longer test whether a post exists in a channel you can't see.** A reply naming a post in
   another channel was refused with its own answer, different from the one for a post that doesn't exist, so
   a member could try ids from private channels. Both now get the same answer (`parent_not_found`);
@@ -356,6 +374,18 @@ Google Play bundle is `versionCode` 14.
   fallback. The Android and desktop workflows also publish to a Release one after the other. (docs/24)
 - **Android host: a passphrase that creates a database is asked for twice,** so a typing slip can't lock a
   new network. The recovery screens are translated, with the technical text behind Details. (docs/04)
+- **What you typed is still there when you come back.** Unsent text is kept per conversation and per thread
+  while the page is open, so a look at Search or Settings no longer loses it. It is held in memory only,
+  never stored, and an Emergency Reset, a device wipe or a change of identity clears it.
+- **The scan screen says what a laptop should do:** open the whole join link the host shares. The address
+  alone isn't enough.
+- **A release becomes "Latest" on GitHub only when every file is attached.** The Android and desktop
+  workflows attach to one release, and the first to finish used to make it Latest, so for up to an hour the
+  website's download links for the other platform led nowhere. (docs/25)
+- **Build tools: `cross-spawn` 7.1.2** (it was 7.0.6), which clears the critical advisory `pnpm audit`
+  reported on 2026-12-01 (GHSA-ghv9-86vm-4v8m, command injection on Windows when a batch file is started
+  with crafted arguments). Only the tools that build the Android and desktop apps use it; nothing LOAM ships
+  contains it.
 
 ### Fixed
 - **A join link opened in a tab that already shows LOAM now joins.** With addresses now ending in `#/…`,
@@ -370,6 +400,44 @@ Google Play bundle is `versionCode` 14.
 - **An Emergency Reset on a network set up only by `config.json` no longer stops that file being read.** The
   reset stored the whole running configuration in the database, where it overrode every later edit to the
   file: a new panic token or a stricter join setting was ignored. Only the sync pause is stored now. (docs/02)
+- **Looking at a security profile no longer changes your settings.** In Admin, Security, choosing a profile
+  to read its description overwrote join policy, retention and the Emergency Reset switch in the form, and
+  going back to Custom left them changed. The next save then applied them: after a look at Private, every
+  message older than an hour was deleted. Custom now puts back what the form held. (docs/09)
+- **Out of range, LOAM says so in your language.** A member who joined by the code and sent a message while
+  the network was out of reach was told, in English, to scan the QR again, and other failures showed the
+  browser's own text ("Load failed"), on every screen. A send now says the network can't be reached and
+  that the message is still in the box, and the other screens say the network can't be reached. Only a
+  network whose key really changed asks for a new scan.
+- **Sending again after "can't reach the network" no longer posts the message twice.** At the edge of range
+  a message could arrive while its answer was lost. The app kept the text and reported a failure, and the
+  second try posted a second copy, or with pictures failed with an error about the attachment. Each send now
+  carries its own id, and the node answers a repeat with the message it already has.
+- **Reconnecting no longer stalls after walking out of range.** The two requests that set up a connection
+  had no time limit, so one left hanging held up every retry until the browser gave up, which could take
+  minutes. They now give up after ten seconds. Picture and file uploads get a minute instead of ten seconds.
+- **A connection the network refuses backs off.** A banned member's open tab, or one tab too many, reconnected
+  every second and reloaded everything each time, about 300 requests a minute. It now waits longer after each
+  refusal, up to half a minute.
+- **The status no longer stays on "offline" after a retry succeeds.**
+- **A settings save that can't be stored changes nothing.** When the write failed (a full disk), the new
+  name, join policy or encryption mode was in force until the next restart and then forgotten.
+- **The Emergency Reset button in Admin follows the saved settings,** not the unsaved form, so switching the
+  typed confirmation on or off without saving no longer produces an error with no field to type in.
+- **Renaming or archiving a private channel from Admin no longer adds it to the admin's own sidebar,** where
+  opening it said "not available".
+- **The Mesh address on a network with mesh off opens the channel list,** not an empty screen with no way
+  back on a phone.
+- **LOAM opens in a browser that blocks site data** instead of showing the error screen. Nothing is
+  remembered between visits there.
+- **Android host: a new network survives the app being closed before it has started.** Starting a new
+  network and then leaving the app within the first seconds could lose the choice. The next launch offered
+  the previous network, whose data was already gone, and Continue started with its old settings: a host who
+  chose Private got open joining and no retention limit. The choice is now stored until the network exists,
+  and Continue is for the new network. The previous network's key is destroyed before the new network gets
+  one, also when the app was closed part-way through. (docs/04)
+- **Android host: an Emergency Reset that can't finish reports it on the reset screen.** The start-up error
+  screen replaced it, with an instruction that was wrong when the reset could not be recorded. (docs/04)
 - **Android host: choosing a new encryption setting on a running network waits for the next start.** It took
   effect at once: Ephemeral deleted the live database and its pictures, and Passphrase showed the host screen
   as locked while the network kept serving. (docs/04)

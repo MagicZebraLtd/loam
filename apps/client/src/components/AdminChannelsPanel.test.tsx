@@ -168,6 +168,39 @@ describe("AdminChannelsPanel", () => {
     expect(deleteButton.disabled).toBe(false);
   });
 
+  it("keeps a private channel the admin is not in out of their sidebar when they archive it, and updates one they are in", async () => {
+    const secret = { ...general, id: "channel.secret", name: "secret", visibility: "private", ownerUserId: "user.owner", memberUserIds: ["user.other"] } as Channel;
+    const mine = { ...secret, id: "channel.mine", name: "mine", memberUserIds: [admin.id] } as Channel;
+    channels = [secret, mine];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          const id = decodeURIComponent(String(input).split("/").at(-1)!);
+          return new Response(JSON.stringify({ ...channels.find((channel) => channel.id === id), archived: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify(channels), { status: 200 });
+      }),
+    );
+    const onChannelUpsert = vi.fn();
+    const host = mount(<AdminChannelsPanel currentUser={admin} onChannelUpsert={onChannelUpsert} />);
+    await flush();
+
+    const archive = (name: string): void => {
+      const row = Array.from(host.querySelectorAll(".admin-channel")).find((candidate) => (candidate.querySelector("input") as HTMLInputElement).value === name)!;
+      Array.from(row.querySelectorAll("button")).find((button) => button.textContent === "Archive")!.click();
+    };
+    archive("secret");
+    await flush();
+    expect(host.querySelector(".admin-channel.archived input")).toHaveProperty("value", "secret");
+    expect(onChannelUpsert).not.toHaveBeenCalled();
+
+    archive("mine");
+    await flush();
+    expect(onChannelUpsert).toHaveBeenCalledTimes(1);
+    expect(onChannelUpsert.mock.calls[0]![0][0]).toMatchObject({ id: "channel.mine", archived: true });
+  });
+
   it("keeps the create button disabled until a name is entered", async () => {
     const host = mount(<AdminChannelsPanel currentUser={admin} onChannelUpsert={() => {}} />);
     await flush();

@@ -5,6 +5,7 @@ import { errorText, t } from "../i18n";
 import { fetchJson } from "../lib/api";
 import { displayTime } from "../lib/message-format";
 import { encryptedFetch } from "../lib/transport";
+import { requestErrorText } from "../lib/request-errors";
 
 function parseSyncStatusReport(payload: unknown): SyncStatusReport | undefined {
   const parsed = SyncStatusReportSchema.safeParse(payload);
@@ -62,7 +63,7 @@ export function SyncStatusPanel({ onReport }: { onReport?: (report: SyncStatusRe
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : t("admin.syncStatusLoadError"));
+          setError(requestErrorText(loadError, t("admin.syncStatusLoadError")));
         }
       });
 
@@ -97,7 +98,7 @@ export function SyncStatusPanel({ onReport }: { onReport?: (report: SyncStatusRe
 
       setReport(parsed);
     } catch (runError) {
-      setError(runError instanceof Error ? runError.message : t("admin.syncRunError"));
+      setError(requestErrorText(runError, t("admin.syncRunError")));
     } finally {
       window.clearTimeout(timeout);
       setRunning(false);

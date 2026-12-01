@@ -49,6 +49,7 @@ import type { Runtime } from "./runtime.js";
 import { createStoreLifecycle } from "./store-lifecycle.js";
 import type { AppContext } from "./app-context.js";
 import { createAdminClaimCodes } from "./admin-links.js";
+import { createClientMessageIds } from "./client-message-ids.js";
 import { createHostApi } from "./host-api.js";
 import { createInviteIssuer } from "./invites.js";
 import { createKillSwitch, type KillSwitchResult } from "./kill-switch.js";
@@ -70,7 +71,15 @@ import type { AppData, AppOptions, LoamApp, PendingUpload } from "./types.js";
 
 import { IdentityLimitError, errorBody } from "./errors.js";
 import { sessionCookieName, sessionCookieMaxAge, claimAttemptLimit, claimAttemptWindowMs, subnetAttemptFactor, subnetIdentityFactor, defaultTombstoneHorizonMs, defaultChannels, legacyDemoUserIds } from "./defaults.js";
-import { defaultLoamConfig, mergeConfig, reconcileLegacyProfile, sanitizeLegacyConfigJson, withoutLauncherOwnedKeys } from "./config.js";
+import {
+  clearedOverFile,
+  configRowJson,
+  defaultLoamConfig,
+  mergeConfig,
+  reconcileLegacyProfile,
+  sanitizeLegacyConfigJson,
+  withoutLauncherOwnedKeys,
+} from "./config.js";
 
 import { avatarNamesImage, makeUser, makeSessionUserId, makeSessionToken, makeAdminSetupCode, encodeCookieValue, readCookie } from "./identity.js";
 import { attachmentFileName, parseAttachmentFileName, avatarImageExtension, isAvatarImageId, parseAvatarImageId } from "./media.js";
@@ -181,6 +190,7 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
   const invites = createInviteIssuer();
   const linkCodes = createLinkCodes();
   const adminClaimCodes = createAdminClaimCodes();
+  const clientMessageIds = createClientMessageIds();
   const panicAttempts = new Map<string, { count: number; resetAt: number }>();
   // The host's static transport keypair (docs/08). Loaded/generated in loadData, persisted in the
   // config table (encrypted at rest when the DB is), rotated by the kill switch. Its public key goes
@@ -392,6 +402,7 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
     invites,
     linkCodes,
     adminClaimCodes,
+    clientMessageIds,
     panicAttempts,
     identityMintCounters,
     maxNewIdentitiesPerWindow,
@@ -586,7 +597,11 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
     if (result.token && appConfig.sync.token && appConfig.sync.token !== result.token) {
       ctx.server.log.warn("Linked a peer that uses a different mesh token: set the same token on both nodes to sync");
     }
-    commitAdminConfig(ctx, mergeConfig(appConfig, { sync: { peers, ...(token ? { token } : {}) } }));
+    if (commitAdminConfig(ctx, mergeConfig(appConfig, { sync: { peers, ...(token ? { token } : {}) } })) === "failed") {
+      // Thrown so `useLinkCode` waits before it asks again. The code stays on the peer's entry, and the other
+      // node answers a repeat of a request it already accepted.
+      throw new Error("The linked peer couldn't be stored");
+    }
   }
 
   // Compile-time completeness check: every AppContext member is provided by one of the parts above.
@@ -655,6 +670,8 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
     let config = defaultLoamConfig();
     // Whether config.json carries the launcher-owned `llm.onDevice` block (see withoutLauncherOwnedKeys).
     let fileOwnsOnDevice = false;
+    // What config.json parsed to, for the two checks the stored row needs against it below.
+    let fileLayer: LoamConfigUpdate | undefined;
 
     try {
       const raw = await readFile(configPath, "utf8");
@@ -673,6 +690,7 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
           `${configPath} pins a security profile but also sets explicit access/retention/kill-switch values; keeping the explicit settings (effective profile: custom).`,
         );
       }
+      fileLayer = reconciled;
       config = mergeConfig(config, reconciled);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -700,12 +718,27 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
       // preserve an explicitly-armed kill switch / approval / TTL by demoting the profile to custom.
       const { update: reconciled, changed } = reconcileLegacyProfile(storedUpdate);
       const fileOpenAi = config.llm.openai;
-      config = withoutFileKeyForOtherOrigin(fileOpenAi, mergeConfig(config, reconciled), reconciled);
+      // A named profile in config.json forced its retention time into `config` above. A row that names its
+      // own profile was saved from a full config, so what it leaves out was unset when it was saved: the
+      // file's forced retention must not show through a row saved as `custom` with messages kept (a row an
+      // older build wrote has no explicit clear, see `configRowJson`). Layer such a row over the file read
+      // without its profile; the row's own profile, when named, forces its axes in the merge below.
+      const base =
+        fileLayer !== undefined && reconciled.security?.profile !== undefined
+          ? mergeConfig(defaultLoamConfig(), { ...fileLayer, security: { ...fileLayer.security, profile: "custom" } })
+          : config;
+      config = withoutFileKeyForOtherOrigin(fileOpenAi, mergeConfig(base, reconciled), reconciled);
+      const cleared = fileLayer === undefined ? [] : clearedOverFile(fileLayer, reconciled);
+      if (cleared.length > 0) {
+        server.log.warn(
+          `${configPath} sets ${cleared.join(", ")}, but an admin cleared ${cleared.length === 1 ? "it" : "them"} in the saved settings, which win. Set ${cleared.length === 1 ? "it" : "them"} from the admin page (or the host screen) instead.`,
+        );
+      }
       if (changed) {
         server.log.warn(
           "Security profile is now authoritative; kept explicit access/retention/kill-switch settings by switching this node's profile to 'custom'.",
         );
-        store.setConfigValue("config", JSON.stringify(config));
+        store.setConfigValue("config", configRowJson(config));
       }
     }
 

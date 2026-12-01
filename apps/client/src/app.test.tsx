@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app";
 import { captureAdminClaimCode, takeAdminClaimCode } from "./lib/admin-link";
 import { captureInviteCode } from "./lib/invite";
+import { readDraft } from "./lib/drafts";
 import { CONFIRMED_USER_KEY } from "./lib/identity";
 import { linkCodePresentAtStartup } from "./lib/link-code-fragment";
 import { destroyDatabase, getAllRecords, putRecord, putRecords, resetLocalStoreForTests } from "./lib/local-store";
@@ -200,7 +201,13 @@ class LiveWebSocket {
   constructor() {
     LiveWebSocket.sockets.push(this);
   }
+  /** The node admits this socket: it opens, and the node's first heartbeat arrives (`startHeartbeat`). */
   open(): void {
+    this.openOnly();
+    this.deliver({ type: "ping" });
+  }
+  /** The socket opens but nothing more: a node refusing it at a cap or for a ban sends no heartbeat. */
+  openOnly(): void {
     this.readyState = 1;
     this.onopen?.();
   }
@@ -885,6 +892,13 @@ describe("a pinned client's socket and boot (review 2026-11-18)", () => {
     // Only the cookie-free bootstrap went out; no message, no typing ping, and no cookie config.
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/bootstrap"]);
     expect(DrivenWebSocket.sockets).toHaveLength(0);
+    // The member is out of range, not facing another key: nothing to rescan, and the words are kept
+    //.
+    expect(host.querySelector(".connection-error")?.textContent).toContain(
+      "Can't reach the network right now. Your message is still in the box. Send it again once you're connected.",
+    );
+    expect(host.querySelector(".connection-error")?.textContent).not.toContain("Scan");
+    expect(host.querySelector<HTMLTextAreaElement>(".conversation .composer textarea")?.value).toBe("words typed off the hotspot");
   });
 
   it("once a resync gates on a rescan, the socket is closed, stays closed, and a plaintext wipe frame changes nothing", async () => {
@@ -957,6 +971,65 @@ describe("a pinned client's socket and boot (review 2026-11-18)", () => {
       await flush();
       expect(DrivenWebSocket.sockets).toHaveLength(1);
       expect(state.handshakes).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a reconnect whose handshake hangs out of range gives up after 10 seconds and carries on with the backoff", async () => {
+    const real = createTransportIdentity();
+    localStorage.setItem(PIN_KEY, real.publicKey);
+    const { fetchMock, state } = stubPinnedNode(real);
+    let outOfRange = false;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+      if (outOfRange) {
+        // What a real fetch does with a request nobody answers: wait until its signal aborts.
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("signal is aborted without reason", "AbortError")));
+        });
+      }
+      return fetchMock(input, init);
+    });
+    /** Let pending promise work run without moving the fake clock. */
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 50; i += 1) {
+        await Promise.resolve();
+      }
+    };
+
+    await boot("/channels");
+    const first = DrivenWebSocket.sockets[0]!;
+    first.open();
+    await settle();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const connectionId = confirmSocket(first, state.sessionKey!);
+      first.receive(frame(state.sessionKey!, connectionId, 1, { type: "ping" }));
+      await flush();
+
+      // The phone walks out of range: the socket drops and the reconnect's handshake is never answered.
+      outOfRange = true;
+      first.drop();
+      await vi.advanceTimersByTimeAsync(1_100);
+      await flush();
+      expect(DrivenWebSocket.sockets).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(9_000);
+      await flush();
+      expect(DrivenWebSocket.sockets).toHaveLength(1);
+
+      // Ten seconds on, the handshake gives up and the loop goes on: a socket is tried, and when it fails too
+      // the next try waits the next step of the backoff.
+      await vi.advanceTimersByTimeAsync(1_000);
+      await flush();
+      expect(DrivenWebSocket.sockets).toHaveLength(2);
+      DrivenWebSocket.sockets[1]!.drop();
+      await flush();
+      await vi.advanceTimersByTimeAsync(1_900);
+      await flush();
+      expect(DrivenWebSocket.sockets).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(11_000);
+      await flush();
+      expect(DrivenWebSocket.sockets).toHaveLength(3);
     } finally {
       vi.useRealTimers();
     }
@@ -1099,7 +1172,15 @@ describe("a DM to the assistant names the destination this screen shows (docs/06
 
     await send(host, "a question for the local model");
 
-    expect(posts).toEqual([{ type: "dm", recipientUserId: bot.id, body: "a question for the local model", assistantDestinationRevision: "a".repeat(32) }]);
+    expect(posts).toEqual([
+      {
+        type: "dm",
+        recipientUserId: bot.id,
+        body: "a question for the local model",
+        assistantDestinationRevision: "a".repeat(32),
+        clientMessageId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+      },
+    ]);
     expect(host.querySelector(".connection-error")?.textContent).toContain(
       "The assistant now answers from somewhere else. Check where, then send again.",
     );
@@ -1158,7 +1239,7 @@ describe("a DM to the assistant names the destination this screen shows (docs/06
 
     await send(host, "hello Ada");
 
-    expect(posts).toEqual([{ type: "dm", recipientUserId: ada.id, body: "hello Ada" }]);
+    expect(posts).toEqual([{ type: "dm", recipientUserId: ada.id, body: "hello Ada", clientMessageId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) }]);
     expect(host.querySelector(".connection-error")).toBeNull();
   });
 });
@@ -1724,5 +1805,139 @@ describe("a pinned client takes its network settings through the tunnel (review 
     expect(root.textContent).not.toContain("Runs on the host's computer");
     expect(state.tunnelledConfigReads).toBeGreaterThan(0);
     expect(await getAllRecords("sync")).not.toContainEqual({ id: "retention", messageTtlMs: 7 * 86_400_000 });
+  });
+});
+
+describe("out of range and back", () => {
+  /** Let pending promise work run without moving the fake clock. */
+  const flush = async (): Promise<void> => {
+    for (let i = 0; i < 50; i += 1) {
+      await Promise.resolve();
+    }
+  };
+  const pill = (host: HTMLElement): string => host.querySelector(".status-pill")?.className ?? "";
+
+  beforeEach(() => {
+    LiveWebSocket.sockets = [];
+    vi.stubGlobal("WebSocket", LiveWebSocket);
+  });
+
+  it("a socket the node opens and refuses (no heartbeat) backs off and never resyncs; one that stays admitted resets the backoff", async () => {
+    const fetchMock = stubNode({ content: true, blocks: [] });
+    const host = await boot("/channels");
+    const channelReads = (): number => fetchMock.mock.calls.filter(([url]) => String(url) === "/api/channels").length;
+    const readsAtStart = channelReads();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      /** The newest socket opens, gets the node's error frame and is closed, as at a cap or for a ban. */
+      const refuseNewest = async (): Promise<void> => {
+        const socket = LiveWebSocket.sockets.at(-1)!;
+        socket.openOnly();
+        socket.deliver({ type: "error", error: "Too many open connections; close a tab and try again" });
+        socket.drop();
+        await flush();
+      };
+      /** Move the clock and say how many sockets the app has made. */
+      const after = async (ms: number): Promise<number> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        await flush();
+        return LiveWebSocket.sockets.length;
+      };
+
+      await refuseNewest();
+      expect(await after(1_100)).toBe(2);
+      await refuseNewest();
+      expect(await after(1_500)).toBe(2);
+      expect(await after(600)).toBe(3);
+      await refuseNewest();
+      expect(pill(host)).toContain("status-offline");
+      expect(await after(3_800)).toBe(3);
+      expect(await after(300)).toBe(4);
+      expect(channelReads()).toBe(readsAtStart);
+      expect(pill(host)).not.toContain("status-live");
+
+      // Admitted (its first heartbeat): live, and the resync runs. Once it has stayed open five seconds, the
+      // next drop reconnects after one second again.
+      LiveWebSocket.sockets.at(-1)!.open();
+      await flush();
+      expect(pill(host)).toContain("status-live");
+      await vi.waitFor(() => expect(channelReads()).toBe(readsAtStart + 1));
+      await after(5_100);
+      LiveWebSocket.sockets.at(-1)!.drop();
+      await flush();
+      expect(await after(1_100)).toBe(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a boot pass that succeeds after a failed one shows live again while the socket is admitted, and the failure is said in words", async () => {
+    const fetchMock = stubNode({ content: true, blocks: [] });
+    let unreachable = false;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (unreachable && String(input) === "/api/bootstrap") {
+        throw new TypeError("Failed to fetch");
+      }
+      return fetchMock(input, init);
+    });
+    const host = await boot("/channels");
+    LiveWebSocket.sockets.at(-1)!.open();
+    await settle();
+    expect(pill(host)).toContain("status-live");
+
+    // The socket drops and comes back, but the resync that follows can't reach the node.
+    unreachable = true;
+    LiveWebSocket.sockets.at(-1)!.drop();
+    await vi.waitFor(() => expect(LiveWebSocket.sockets).toHaveLength(2), { timeout: 3_000 });
+    LiveWebSocket.sockets.at(-1)!.open();
+    await vi.waitFor(() => expect(pill(host)).toContain("status-offline"), { timeout: 3_000 });
+    expect(host.querySelector(".connection-error")?.textContent).toContain("Can't reach the network right now. LOAM keeps trying.");
+    expect(host.querySelector(".connection-error")?.textContent).not.toContain("Failed to fetch");
+
+    // The retry two seconds later gets through; the socket has stayed up all along.
+    unreachable = false;
+    await vi.waitFor(() => expect(pill(host)).toContain("status-live"), { timeout: 5_000 });
+    expect(host.querySelector(".connection-error")).toBeNull();
+  });
+
+  it("the Mesh address on a network with mesh off goes to the channel list", async () => {
+    stubNode({ content: true, blocks: [] });
+    const host = await boot("/mesh");
+    expect(window.location.hash).toBe("#/channels");
+    expect(host.querySelector(".settings-open")).toBeNull();
+  });
+
+  it("starts where the browser blocks site data, instead of showing the crash screen", async () => {
+    for (const method of ["getItem", "setItem", "removeItem"] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      });
+    }
+    stubNode({ content: true, blocks: [] });
+    const host = await boot("/channel/general");
+    expect(host.textContent).not.toContain("Something went wrong");
+    expect(host.querySelector(".conversation .composer textarea")).not.toBeNull();
+  });
+
+  it("keeps what was typed across a visit to Settings, in memory only, and forgets it on an Emergency Reset", async () => {
+    stubNode({ content: true, blocks: [] });
+    const host = await boot("/channel/general");
+    LiveWebSocket.sockets.at(-1)!.open();
+    await settle();
+    const field = (): HTMLTextAreaElement | null => host.querySelector<HTMLTextAreaElement>(".conversation .composer textarea");
+    field()!.value = "half a thought";
+    field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+
+    window.location.hash = "#/settings";
+    await settle();
+    expect(field()).toBeNull();
+    window.location.hash = "#/channel/general";
+    await vi.waitFor(() => expect(field()?.value).toBe("half a thought"));
+    expect(JSON.stringify({ ...localStorage })).not.toContain("half a thought");
+
+    LiveWebSocket.sockets.at(-1)!.deliver({ type: "wipe" });
+    await settle();
+    expect(readDraft("channel:general")).toBe("");
   });
 });

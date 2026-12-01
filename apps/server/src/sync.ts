@@ -26,6 +26,7 @@ export type SyncLinkHooks = {
   /**
    * A peer accepted this node's link code: drop the spent code and take in the peer's answer. `peer` is the
    * entry as it was when the code was sent; the answer is applied only if that entry is still configured.
+   * Throws when the result couldn't be stored, so the link is asked for again after the retry wait.
    */
   linked: (peer: SyncPeer, result: SyncLinkResponse) => void;
 };
@@ -364,8 +365,9 @@ export function createSyncEngine(rt: Runtime, mesh: MeshLayer, link?: SyncLinkHo
       if (rt.wipeGeneration !== generation || rt.wipeInProgress) {
         return;
       }
-      linkRetryAt.delete(peer.url);
+      // `linked` throws when the result couldn't be stored, so the retry wait below applies to that too.
       link?.linked(peer, result);
+      linkRetryAt.delete(peer.url);
     } catch (error) {
       if (error instanceof Error && error.message === "Peer answered 403") {
         refusedLinkCodes.add(code);

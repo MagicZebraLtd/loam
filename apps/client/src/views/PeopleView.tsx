@@ -22,6 +22,7 @@ import { ageLabel } from "../lib/dates";
 import { canGreet, canManageRoles, canModerate, isProtectedTarget } from "../lib/capabilities";
 import { useIsTimedOut } from "../lib/timeout";
 import { encryptedFetch } from "../lib/transport";
+import { requestErrorText } from "../lib/request-errors";
 
 /**
  * Issues a user-related admin/moderation/access request and returns the validated user the server
@@ -138,7 +139,7 @@ function PendingApprovalsPanel({ onUsersChanged }: { onUsersChanged: (users: Use
       })
       .catch((error: unknown) => {
         if (active) {
-          setLoadError(error instanceof Error ? error.message : t("people.pendingLoadError"));
+          setLoadError(requestErrorText(error, t("people.pendingLoadError")));
         }
       });
 
@@ -190,7 +191,7 @@ function PendingRow({ onResolved, user }: { onResolved: (user: User) => void; us
       const updated = await requestUser("POST", `/api/access/users/${encodeURIComponent(user.id)}/${action}`);
       onResolved(updated);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t("moderation.updateError"));
+      setError(requestErrorText(requestError, t("moderation.updateError")));
       setBusy(false);
     }
   }
@@ -273,7 +274,7 @@ function ReportQueue({
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : t("moderation.reports.loadError"));
+          setError(requestErrorText(loadError, t("moderation.reports.loadError")));
         }
       });
     return () => {
@@ -291,7 +292,7 @@ function ReportQueue({
       await requestJson("POST", `/api/moderation/reports/${encodeURIComponent(report.id)}/resolve`, { resolution });
       setReports((previous) => previous.filter((entry) => entry.id !== report.id));
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : t("moderation.updateError"));
+      setError(requestErrorText(actionError, t("moderation.updateError")));
     } finally {
       setBusyId(undefined);
     }
@@ -502,7 +503,7 @@ function ModerationPanel({
       })
       .catch((error: unknown) => {
         if (active) {
-          setLoadError(error instanceof Error ? error.message : t("moderation.loadError"));
+          setLoadError(requestErrorText(error, t("moderation.loadError")));
         }
       });
 
@@ -576,7 +577,7 @@ function ModerationUserRow({
     try {
       onApply(await action());
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t("moderation.updateError"));
+      setError(requestErrorText(requestError, t("moderation.updateError")));
     } finally {
       setBusy(false);
     }

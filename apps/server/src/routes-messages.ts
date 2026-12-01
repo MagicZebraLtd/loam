@@ -151,6 +151,27 @@ export function registerMessageRoutes(ctx: AppContext): void {
     }
 
     const authorId = currentUser.id;
+    const clientMessageId = body.data.type === "reaction" ? undefined : body.data.clientMessageId;
+
+    // A retry of a send that already worked (its answer was lost on a weak link) gets the message the first
+    // attempt made: nothing is created, broadcast or asked of the assistant again, and no upload is spent.
+    // When that message is gone (deleted, expired) or in a channel the author can no longer see, there is
+    // nothing to hand back, so the retry is an ordinary send: it posts again, or is refused as any post to
+    // that channel would be. Answering "no such message" instead left the person with a draft that could
+    // never be sent until they changed it.
+    const remembered = clientMessageId ? ctx.clientMessageIds.lookup(authorId, clientMessageId) : undefined;
+
+    if (remembered) {
+      const message = ctx.data.messages.find((candidate) => candidate.id === remembered);
+      const channel = message && (message.type === "channelPost" || message.type === "channelReply") ? ctx.ensureChannel(message.channelId) : undefined;
+      const visible =
+        message?.authorId === authorId &&
+        (message.type === "dm" || (channel !== undefined && ctx.canAccessChannel(channel, authorId)));
+
+      if (visible) {
+        return reply.code(200).send({ message });
+      }
+    }
 
     // A DM to the assistant names the destination its sender was shown (docs/06). One written for a
     // destination that has since changed is refused before anything is created or sent anywhere: the app
@@ -185,6 +206,10 @@ export function registerMessageRoutes(ctx: AppContext): void {
 
     if (!result.message) {
       return reply.code(400).send(errorBody("Unable to create message"));
+    }
+
+    if (clientMessageId) {
+      ctx.clientMessageIds.remember(authorId, clientMessageId, result.message.id);
     }
 
     ctx.broadcast({ type: "messageCreated", message: result.message });

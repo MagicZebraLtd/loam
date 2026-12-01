@@ -16,6 +16,10 @@ export default mergeConfig(
       include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
       // Lets Preact 11's after-paint effect cleanups finish before each file's environment is torn down.
       setupFiles: ["src/test-setup.ts"],
+      // Some of these boot the real server (node-controller.real.test.ts). On tag day the suite runs on the
+      // macOS and Windows runners as well, where the 5 s default has timed out under load; a timeout there
+      // stops every installer from being attached.
+      testTimeout: 20_000,
     },
   }),
 );

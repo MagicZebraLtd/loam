@@ -9,7 +9,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useAppLocale } from '@/hooks/use-app-locale';
 import { useTheme } from '@/hooks/use-theme';
 import type { BridgeChannel } from '@/lib/db-encryption';
-import { requestEmergencyReset, resetOutcome } from '@/lib/emergency-reset';
+import { requestEmergencyReset, resetOutcome, type ResetScreenPhase } from '@/lib/emergency-reset';
 import { t } from '@/lib/i18n';
 import { closeLoamAfterReset } from '@/lib/reset-close';
 
@@ -42,6 +42,7 @@ export function EmergencyResetOverlay({
   keyClearError,
   keyClearBusy,
   onRetryKeyClear,
+  onPhaseChange,
 }: {
   channel: BridgeChannel;
   onClose: () => void;
@@ -50,10 +51,17 @@ export function EmergencyResetOverlay({
   keyClearError?: string;
   keyClearBusy: boolean;
   onRetryKeyClear: () => void;
+  /** Told where the reset stands, so index.tsx keeps a `kill_switch_wipe_*` boot error on this screen. */
+  onPhaseChange?: (phase: ResetScreenPhase) => void;
 }) {
   useAppLocale(); // re-render in the chosen language
   const theme = useTheme();
-  const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [phase, setPhaseState] = useState<Phase>({ kind: 'idle' });
+
+  function setPhase(next: Phase): void {
+    setPhaseState(next);
+    onPhaseChange?.(next.kind);
+  }
 
   async function erase(): Promise<void> {
     setPhase({ kind: 'working' });

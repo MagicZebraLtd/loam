@@ -1,6 +1,7 @@
 import type { DbEncryptionMode } from "@loam/schema";
 
 import { buildApp, type LoamApp } from "./app.js";
+import { lockDataDir } from "./data-dir-lock.js";
 import type { StoreDriver } from "./db.js";
 
 /**
@@ -110,6 +111,10 @@ export type EmbeddedServerOptions = {
   /** Install SIGINT/SIGTERM handlers that close the server and exit (default true). A launcher that
    * restarts the server in-process, or owns shutdown itself, turns this off. */
   handleSignals?: boolean;
+  /** Refuse to start when another process already runs a node on this data folder (data-dir-lock.ts). For
+   * launchers on desktop Node that nothing else keeps to one instance: `loamnet`. Not the Android host (no
+   * `node:sqlite`, one process per install) nor the desktop app (Electron's single-instance lock). */
+  exclusiveDataDir?: boolean;
 };
 
 /** Build and start the server from environment variables — the Android host's boot path (see the module note). */
@@ -140,6 +145,8 @@ export async function startEmbeddedServer(launcher: EmbeddedServerOptions = {}):
   // decision. See docs/02-kill-switch.md.
   const ephemeralDbKey = resolveEphemeralDbKey(process.env.LOAM_DB_KEY);
 
+  // Taken before anything in the folder is opened, moved or deleted.
+  const dataDirLock = launcher.exclusiveDataDir ? await lockDataDir(dataDir) : undefined;
   const app = await buildApp({
     dataDir,
     configPath: process.env.LOAM_CONFIG_FILE,
@@ -173,7 +180,21 @@ export async function startEmbeddedServer(launcher: EmbeddedServerOptions = {}):
     requireTransportEncryption: process.env.LOAM_REQUIRE_TRANSPORT_ENCRYPTION === "1",
     logStream: launcher.logStream,
     requestLogging: launcher.requestLogging,
+  }).catch((error: unknown) => {
+    dataDirLock?.release();
+    throw error;
   });
+  if (dataDirLock) {
+    // The folder is free again once this node has closed, however that comes about.
+    const close = app.close.bind(app);
+    app.close = async () => {
+      try {
+        await close();
+      } finally {
+        dataDirLock.release();
+      }
+    };
+  }
 
   if (app.adminSetupCode) {
     app.server.log.info(`Admin setup code (single use): ${app.adminSetupCode}`);

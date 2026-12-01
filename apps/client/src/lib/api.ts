@@ -11,6 +11,10 @@ import { encryptedFetch } from "./transport";
 /** Abort a request if the server hasn't answered within this many milliseconds. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 
+/** The limit for an attachment or avatar upload: a 1 MiB file (about 1.4 MB once base64-encoded and sealed)
+ * needs longer than an ordinary request over a weak hotspot link. */
+export const UPLOAD_TIMEOUT_MS = 60_000;
+
 /**
  * A non-2xx reply from a LOAM endpoint. `message` is the localized, human-readable text;
  * `status` and the server's stable error `code` (when it sent one) let callers branch on WHAT failed
