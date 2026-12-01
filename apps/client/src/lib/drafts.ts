@@ -44,6 +44,48 @@ export function saveSendAttempt(key: string, attempt: SendAttempt | undefined): 
   }
 }
 
+/** End the unfinished send for `key` only when it is still the one `clientMessageId` names: a send that
+ *  finishes late must not drop a newer attempt started meanwhile, or that one's retry would get a new id. */
+export function endSendAttempt(key: string, clientMessageId: string): void {
+  if (attempts.get(key)?.clientMessageId === clientMessageId) {
+    attempts.delete(key);
+  }
+}
+
+// Composers on screen, by draft key, told when a send from that key went through (`finishDraftSend`).
+const sentListeners = new Map<string, Set<(sent: string) => void>>();
+
+/** Hear about every send from `key` that went through; the returned function stops listening. */
+export function onDraftSent(key: string, listener: (sent: string) => void): () => void {
+  let listeners = sentListeners.get(key);
+  if (!listeners) {
+    listeners = new Set();
+    sentListeners.set(key, listeners);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) {
+      sentListeners.delete(key);
+    }
+  };
+}
+
+/**
+ * A send of `sent` from `key` went through. The kept draft is forgotten when it is still exactly that text,
+ * and every composer on screen for `key` hears about it, so the person who left the conversation before
+ * the answer came back doesn't find the sent words in the box with no attempt id to send them again under.
+ * Text typed since is kept.
+ */
+export function finishDraftSend(key: string, sent: string): void {
+  if (drafts.get(key) === sent) {
+    drafts.delete(key);
+  }
+  for (const listener of [...(sentListeners.get(key) ?? [])]) {
+    listener(sent);
+  }
+}
+
 /** A fresh `clientMessageId`: 16 random bytes as 22 unpadded base64url characters (`getRandomValues` works on
  *  a plain-HTTP origin, where `crypto.subtle` does not). */
 export function newClientMessageId(): string {

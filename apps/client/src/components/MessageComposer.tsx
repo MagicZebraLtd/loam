@@ -1,9 +1,19 @@
 import type { MessageAttachment, MessageLocation } from "@loam/schema";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { t } from "../i18n";
 import { ATTACHMENT_MAX_COUNT } from "../lib/attachments";
-import { readDraft, readSendAttempt, saveDraft, saveSendAttempt, type SendAttempt, sendAttemptFor } from "../lib/drafts";
+import {
+  endSendAttempt,
+  finishDraftSend,
+  onDraftSent,
+  readDraft,
+  readSendAttempt,
+  saveDraft,
+  saveSendAttempt,
+  type SendAttempt,
+  sendAttemptFor,
+} from "../lib/drafts";
 import { requestErrorText } from "../lib/request-errors";
 import { IconAttach, IconClose, IconMapPin, IconSend } from "./icons";
 
@@ -116,6 +126,14 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
       saveDraft(draftKey, value);
     }
   }, [draftKey, value]);
+
+  // A send from this conversation that went through in a composer since closed (the person left and came
+  // back while it was on its way) empties this box when it still shows exactly the sent text. Subscribed at
+  // mount, not after the next paint, so an answer landing right after the box reopens isn't missed.
+  useLayoutEffect(
+    () => (draftKey ? onDraftSent(draftKey, (sent) => setValue((current) => (current === sent ? "" : current))) : undefined),
+    [draftKey],
+  );
 
   useEffect(() => {
     const textArea = textAreaRef.current;
@@ -237,6 +255,15 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
     }
   }
 
+  /** Forget the unfinished send attempt only when it is still `attempt`, not a newer one started since. */
+  function endAttempt(attempt: SendAttempt): void {
+    if (draftKey) {
+      endSendAttempt(draftKey, attempt.clientMessageId);
+    } else if (attemptRef.current?.clientMessageId === attempt.clientMessageId) {
+      attemptRef.current = undefined;
+    }
+  }
+
   async function submit(): Promise<void> {
     const sent = value;
     const body = sent.trim();
@@ -255,7 +282,10 @@ export function MessageComposer({ allowLocationSharing, disabledReason, draftKey
 
     try {
       await onSend(body, readyAttachments.length ? readyAttachments : undefined, draftLocation, attempt.clientMessageId);
-      keepAttempt(undefined);
+      endAttempt(attempt);
+      if (draftKey) {
+        finishDraftSend(draftKey, sent);
+      }
       // The field stays live while the send is in flight, so remove only what was sent: anything typed
       // after pressing Enter is the start of the next message, not part of this one, and so is a picture
       // pasted or picked meanwhile.

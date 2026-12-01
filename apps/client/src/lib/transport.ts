@@ -703,6 +703,17 @@ function timeLimitedSignal(outer: AbortSignal | undefined, timeoutMs: number): {
   };
 }
 
+/** A session request's JSON body, or undefined when it isn't JSON. A read the time limit cut short, or one the
+ * network dropped, fails as itself, so the caller sees the node out of reach, not a bad answer. */
+function sessionReplyBody(response: Response): Promise<unknown> {
+  return response.json().catch((error: unknown) => {
+    if (error instanceof SyntaxError) {
+      return undefined;
+    }
+    throw error;
+  });
+}
+
 /** POST one `/api/transport/handshake` and return the validated reply, its `hostPublicKey` in its one spelling
  * (`canonicalHostKey`). Throws on any network or validation failure, including a host key that is not 32 bytes,
  * and when the node takes longer than `SESSION_REQUEST_TIMEOUT_MS`. */
@@ -719,7 +730,7 @@ async function postHandshake(clientEphemeralPublic: string): Promise<TransportHa
       signal: limit.signal,
       body: JSON.stringify({ clientEphemeralPublic }),
     });
-    body = response.ok ? await response.json().catch(() => undefined) : undefined;
+    body = response.ok ? await sessionReplyBody(response) : undefined;
   } finally {
     limit.done();
   }
@@ -1126,7 +1137,7 @@ async function resumeAttempt(
       signal: limit.signal,
       body: JSON.stringify({ enc: sealTransport(active.key, envelope, RESUME_AAD) }),
     });
-    payload = response.headers.get("x-loam-enc") === "1" ? await response.json().catch(() => undefined) : undefined;
+    payload = response.headers.get("x-loam-enc") === "1" ? await sessionReplyBody(response) : undefined;
   } finally {
     limit.done();
   }

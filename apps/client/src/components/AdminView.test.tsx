@@ -291,6 +291,33 @@ describe("AdminView", () => {
     expect(profileAxesShown(host)).toEqual({ join: "open", ttlMinutes: "30", killSwitch: false });
   });
 
+  it("returns to Custom with a setting another admin saved while the admin was looking at a profile", async () => {
+    const node = stubConfigNode(config);
+    const host = mount(<AdminView configVersion={0} currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />);
+    await flush();
+    chooseProfile(host, "hardened");
+    await flush();
+
+    // Another admin saves a 30-minute limit, and the page takes it in.
+    node.config = { ...node.config, retention: { messageTtlMs: 1_800_000 } };
+    render(
+      <LocationProvider>
+        <AdminView configVersion={1} currentUser={admin} onChannelUpsert={() => {}} onWiped={async () => {}} />
+      </LocationProvider>,
+      host,
+    );
+    await flush();
+
+    chooseProfile(host, "custom");
+    await flush();
+    expect(profileAxesShown(host)).toEqual({ join: "open", ttlMinutes: "30", killSwitch: false });
+    typeName(host, "Renamed Node");
+    await flush();
+    (host.querySelector(".save-bar button") as HTMLButtonElement).click();
+    await flush();
+    expect(node.patches).toEqual([{ node: { name: "Renamed Node" } }]);
+  });
+
   it("uses the saved settings for Custom when the form was loaded under a named profile", async () => {
     const hardened = {
       ...config,

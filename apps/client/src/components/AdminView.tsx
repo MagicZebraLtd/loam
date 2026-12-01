@@ -111,6 +111,23 @@ function profileAxes(config: LoamConfig): ProfileAxes {
   };
 }
 
+/**
+ * The remembered pre-preset settings carried onto a newer server copy, as `rebaseConfig` carries the draft:
+ * a setting the admin hadn't edited (still the old server copy's value) takes the new copy's, so choosing
+ * Custom later can't put back a value another admin has replaced since; one the admin had edited stays.
+ */
+function rebaseProfileAxes(remembered: ProfileAxes, base: LoamConfig, fresh: LoamConfig): ProfileAxes {
+  const before = profileAxes(base);
+  const after = profileAxes(fresh);
+  return {
+    joinPolicy: remembered.joinPolicy === before.joinPolicy ? after.joinPolicy : remembered.joinPolicy,
+    retention:
+      JSON.stringify(remembered.retention) === JSON.stringify(before.retention) ? after.retention : remembered.retention,
+    killSwitchEnabled:
+      remembered.killSwitchEnabled === before.killSwitchEnabled ? after.killSwitchEnabled : remembered.killSwitchEnabled,
+  };
+}
+
 /** The admin screen's sections, in page order: the in-page nav's anchors and each section's label. */
 function adminSections(): [string, string][] {
   return [
@@ -291,6 +308,9 @@ export function AdminView({
     }
     const base = savedConfigRef.current;
     savedConfigRef.current = fresh;
+    if (axesBeforePresetRef.current && base) {
+      axesBeforePresetRef.current = rebaseProfileAxes(axesBeforePresetRef.current, base, fresh);
+    }
     setSavedConfig(fresh);
     setAdminConfig((draft) => (draft && base ? rebaseConfig(draft, base, fresh) : fresh));
   }

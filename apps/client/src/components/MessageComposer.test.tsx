@@ -374,5 +374,93 @@ describe("MessageComposer", () => {
       await tick();
       expect(idOf(onSend, 2)).not.toBe(idOf(onSend, 0));
     });
+
+    /** An onSend whose every call waits until the test settles it through `calls[n]`. */
+    function deferredSend() {
+      const calls: { resolve: () => void; reject: (error: Error) => void }[] = [];
+      const onSend = vi.fn<OnSend>(() => new Promise<void>((resolve, reject) => calls.push({ resolve, reject })));
+      return { calls, onSend };
+    }
+
+    it("doesn't bring back sent text when the person left before the send's answer came", async () => {
+      const { calls, onSend } = deferredSend();
+      const composer = () => <MessageComposer draftKey="channel:general" label="Message" onSend={onSend} placeholder="Say something" />;
+      const host = mount(composer());
+      typeInto(host.querySelector("textarea") as HTMLTextAreaElement, "on my way");
+      await tick();
+      submit(host);
+      await tick();
+
+      // Off to Settings while the send is on its way; it lands there; back to the conversation.
+      render(null, host);
+      calls[0]!.resolve();
+      await tick();
+      render(composer(), host);
+      await tick();
+      expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+    });
+
+    it("empties a reopened box that still shows the sent text when the send lands, and keeps one edited since", async () => {
+      const { calls, onSend } = deferredSend();
+      const composer = () => <MessageComposer draftKey="channel:general" label="Message" onSend={onSend} placeholder="Say something" />;
+      const host = mount(composer());
+      typeInto(host.querySelector("textarea") as HTMLTextAreaElement, "on my way");
+      await tick();
+      submit(host);
+      await tick();
+
+      // Back before the answer: the reopened box shows the words; the send lands and empties it.
+      render(null, host);
+      render(composer(), host);
+      await tick();
+      expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("on my way");
+      calls[0]!.resolve();
+      await tick();
+      expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+
+      // A second send, left and reopened, then edited before it lands: the edit stays.
+      typeInto(host.querySelector("textarea") as HTMLTextAreaElement, "running late");
+      await tick();
+      submit(host);
+      await tick();
+      render(null, host);
+      render(composer(), host);
+      await tick();
+      typeInto(host.querySelector("textarea") as HTMLTextAreaElement, "running late, sorry");
+      await tick();
+      calls[1]!.resolve();
+      await tick();
+      expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("running late, sorry");
+    });
+
+    it("keeps a newer send's id when an older send from a closed composer lands late", async () => {
+      const { calls, onSend } = deferredSend();
+      const composer = () => <MessageComposer draftKey="channel:general" label="Message" onSend={onSend} placeholder="Say something" />;
+      const host = mount(composer());
+      typeInto(host.querySelector("textarea") as HTMLTextAreaElement, "hello");
+      await tick();
+      submit(host);
+      await tick();
+
+      // Reopened before the answer, edited and sent again; then the first send lands and the second fails.
+      render(null, host);
+      render(composer(), host);
+      await tick();
+      typeInto(host.querySelector("textarea") as HTMLTextAreaElement, "hello there");
+      await tick();
+      submit(host);
+      await tick();
+      calls[0]!.resolve();
+      await tick();
+      calls[1]!.reject(new Error("no answer"));
+      await tick();
+
+      // The retry repeats the second send's id, so the node can answer with it if it did arrive.
+      submit(host);
+      await tick();
+      expect(onSend).toHaveBeenCalledTimes(3);
+      expect(idOf(onSend, 2)).toBe(idOf(onSend, 1));
+      expect(idOf(onSend, 1)).not.toBe(idOf(onSend, 0));
+    });
   });
 });
