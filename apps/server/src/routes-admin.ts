@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import type { AppContext } from "./app-context.js";
-import { mergeConfig } from "./config.js";
+import { configRowJson, mergeConfig } from "./config.js";
 import { activeBackendKey, llmProviderRefusal } from "./llm.js";
 import { errorBody } from "./errors.js";
 import { makeAdminSetupCode } from "./identity.js";
@@ -400,7 +400,7 @@ function withoutKeyForNewServiceOrigin(current: LoamConfig, next: LoamConfig, up
  * Apply a validated admin config and everything that follows from it: persist, drop peer state a change
  * may have invalidated, setup-code bookkeeping, the bot and mesh identities, and the `configUpdated`
  * broadcast. Shared by `PATCH /api/admin/config` and accepting a sync link request. "failed" (nothing
- * applied) when a launcher-owned `llm.onDevice` edit couldn't reach config.json.
+ * applied) when a launcher-owned `llm.onDevice` edit couldn't reach config.json or the row couldn't be stored.
  */
 export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "failed" {
   // Before anything is applied: a launcher-owned `llm.onDevice` edit that can't reach config.json would be
@@ -413,6 +413,16 @@ export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "fa
   const switchedAwayFromSetupCode =
     ctx.appConfig.admin.bootstrap === "setupCode" && next.admin.bootstrap !== "setupCode";
   const bootstrapChanged = next.admin.bootstrap !== ctx.appConfig.admin.bootstrap;
+  // Stored before it is applied, like every other change: a write that fails (a full disk) must not leave a
+  // new name, join policy or encryption mode in force that the next start then forgets. `next` is always the
+  // operator's real intent (Developer Mode never changes it; the plaintext override is a read-time projection
+  // via `effectiveTransportEncryption()`), so the row can never carry a dev-forced "off" into a later run.
+  try {
+    ctx.store.setConfigValue("config", configRowJson(next));
+  } catch (error) {
+    ctx.server.log.error({ err: error }, "Couldn't store the settings; nothing was changed");
+    return "failed";
+  }
   ctx.appConfig = next;
   // `required` (set directly, or by the hardened profile) is checked when a socket connects; a socket that
   // connected under `optional` without a bound session would otherwise keep receiving every event, in the
@@ -425,10 +435,6 @@ export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "fa
   if (next.sync.enabled || !next.sync.peers.length) {
     ctx.lifecycle.clearSyncPausedByReset();
   }
-  // `appConfig` is always the operator's real intent (Developer Mode never mutates it — the plaintext
-  // override is a read-time projection via `effectiveTransportEncryption()`), so the persisted config can
-  // never carry a dev-forced `"off"` into a later non-dev run of this data dir.
-  ctx.store.setConfigValue("config", JSON.stringify(ctx.appConfig));
   // Drop live sync-status for peers an admin just removed, so sync.peerSyncStatus can't accrete entries
   // for peers that no longer exist (docs/15 #9).
   const activePeerUrls = new Set(ctx.appConfig.sync.peers.map((peer) => peer.url));

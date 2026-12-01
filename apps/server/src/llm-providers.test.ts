@@ -300,7 +300,8 @@ describe("the chat service's API key", () => {
     });
     expect(cleared.statusCode).toBe(200);
     expect((await adminConfig(app, cookie)).llm.openai.apiKeySet).toBe(false);
-    expect(storedConfig(app).llm.openai.apiKey).toBeUndefined();
+    // Stored as the explicit clear, so a key in config.json can't come back at the next start.
+    expect(storedConfig(app).llm.openai.apiKey).toBe("");
     expect((await listModels(app, cookie, { provider: "openai" })).json()).toEqual({ ok: false, code: "llm_unauthorized" });
   });
 });

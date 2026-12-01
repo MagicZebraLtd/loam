@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import type { AppContext } from "./app-context.js";
 import { reportBootNotice } from "./boot-bridge.js";
+import { configRowJson } from "./config.js";
 import { makeAdminSetupCode } from "./identity.js";
 import type { WipePhase } from "./store-lifecycle.js";
 
@@ -367,7 +368,7 @@ export function createKillSwitch(ctx: AppContext) {
         // encrypted under the same fixed key as before, and on the next boot it overrides config.json, so
         // storing the sanitized copy here would silently drop the token. Only the
         // plaintext config.json above (the crash-recovery copy) has the bearer secret blanked.
-        ctx.store.setConfigValue("config", JSON.stringify(ctx.appConfig));
+        ctx.store.setConfigValue("config", configRowJson(ctx.appConfig));
       } else if (ctx.dbState.encryptionEnabled) {
         // Ephemeral (RAM-only key): rotate the key and recreate. A cryptographic wipe destroys the ciphertext,
         // stronger than a logical DELETE (docs/02). Media is deleted in the shared tail below. Both entry points
@@ -416,7 +417,7 @@ export function createKillSwitch(ctx: AppContext) {
           ctx.dbState.dbKey = randomBytes(32).toString("hex");
         }
         ctx.store = ctx.lifecycle.openLoamStore();
-        ctx.store.setConfigValue("config", JSON.stringify(ctx.appConfig));
+        ctx.store.setConfigValue("config", configRowJson(ctx.appConfig));
       } else {
         // Best-effort logical wipe (no encryption): DELETE leaves recoverable pages on flash. See docs.
         //
