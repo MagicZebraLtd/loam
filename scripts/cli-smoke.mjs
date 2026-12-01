@@ -169,6 +169,19 @@ async function main() {
         (process.platform === "win32" || (statSync(linkFile).mode & 0o777) === 0o600),
       "the admin link file holds the link and only its owner can read it",
     );
+    // A second `loam` on the same folder: its port search would step past the first node's port, so only the
+    // folder's lock stops two nodes sharing one database.
+    const second = spawnSync(process.execPath, [bin, "--data-dir", join(work, "plain")], {
+      encoding: "utf8",
+      env: baseEnv,
+      timeout: 30_000,
+    });
+    check(
+      second.status === 1 && /already running on/.test(second.stderr) && !/\n\s+at /.test(second.stderr),
+      "a second node on the same data folder is refused with a plain message",
+    );
+    const stillUp = await fetch(`http://127.0.0.1:${node.port}/api/health`);
+    check(stillUp.ok, "and the first node keeps serving");
     await node.stop();
   } finally {
     await releaseDefault?.();

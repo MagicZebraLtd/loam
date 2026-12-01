@@ -51,8 +51,8 @@ Options:
                     Use an ephemeral RAM-only key without prompting.
   --encrypt <pass>  Use <pass> directly. Discouraged: it is visible to other users
                     in \`ps\` and saved in your shell history.
-                    Encryption requires the optional native driver (installed
-                    automatically unless it failed to build).
+                    Encryption requires the optional native driver, which
+                    comes prebuilt with the install on common platforms.
   --kiosk           Start locked in kiosk mode: only the join QR shows until the
                     kiosk password is entered (you choose one if none is saved)
   --plain           Print the join QR and URLs instead of the full-screen
@@ -397,8 +397,19 @@ try {
     hostToken,
     logStream: useTui ? { write: (line) => logBook.write(line) } : plainLogStream,
     handleSignals: false,
+    // One node per data folder: a second `loam` on the same folder is refused below.
+    exclusiveDataDir: true,
   });
 } catch (error) {
+  // The port search above steps past a port that is taken, so without this a second `loam` on the same
+  // folder started beside the first, each with its own copy of the same database.
+  if (error?.code === "data_dir_in_use") {
+    console.error(
+      `\nA LOAM node is already running on ${dataDir}.\n` +
+        "Stop it first. To run a second, separate network, start it with another --data-dir.",
+    );
+    process.exit(1);
+  }
   // Only treat this as a missing-driver case when the error actually names the SQLCipher module —
   // a bare `Cannot find module` match would misreport any unrelated missing dependency.
   if (encrypted && String(error?.message ?? "").includes("better-sqlite3-multiple-ciphers")) {
