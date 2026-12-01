@@ -20,9 +20,10 @@ catalog:
 
 onlyBuiltDependencies:
   - better-sqlite3-multiple-ciphers
-  # The desktop app (apps/desktop): electron's postinstall downloads the Electron binary for this platform
-  # (~100 MB, checksum-verified by @electron/get). Set ELECTRON_SKIP_BINARY_DOWNLOAD=1 to skip it where the
-  # desktop app isn't run (CI's main job does).
+  # The desktop app (apps/desktop). Electron 44 and earlier downloaded their binary in a postinstall script;
+  # from 45 the package has none and fetches the binary (~100 MB, checksum-verified by @electron/get) the
+  # first time Electron is started, so this entry and ELECTRON_SKIP_BINARY_DOWNLOAD (still set in CI) only
+  # matter if the pin ever goes back to an older major.
   - electron
   - esbuild
   # llama.rn ships no native libs in its npm tarball — it downloads the prebuilt librnllama*.so via a

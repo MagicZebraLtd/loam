@@ -132,12 +132,14 @@
 > Sealed envelopes are parsed as strictly as a plain JSON body: an envelope (and so a tunnel descriptor or
 > an inner body) that carries a `__proto__` key, or a `constructor` key holding an object with a
 > `prototype` key, at any depth, gets the malformed-envelope 400.
-> Binding only helps if the client also refuses a reply with the seal stripped off. Under a live session
-> it accepts an unsealed reply only for the three refusals the node makes before it has looked the session
-> up: a `401` for a session it doesn't know, a `421` for a Host name it doesn't serve, and a `503` while an
-> Emergency Reset is in flight. Even those reach the caller as a stand-in carrying only the status and the
-> stable error code (the wire body is unauthenticated and is dropped). Every other unsealed reply is an
-> `UnsealedResponseError`. A `204` would otherwise be the one unsealed answer to a bound request, so the
+> Binding only helps if the client also refuses a reply with the seal stripped off. On the direct path
+> (body sealing, no tunnel) it accepts an unsealed reply under a live session only for the three refusals
+> the node makes before it has looked the session up: a `401` for a session it doesn't know, a `421` for a
+> Host name it doesn't serve, and a `503` while an Emergency Reset is in flight. Even those reach the caller
+> as a stand-in carrying only the status and the stable error code (the wire body is unauthenticated and is
+> dropped). Every other unsealed reply is an `UnsealedResponseError`. On the tunnel path nothing unsealed
+> reaches the caller: a `GET`/`HEAD` `401` triggers one re-handshake and retry, and every other unsealed
+> reply, a `503` during a reset included, is an `UnsealedResponseError`. A `204` would otherwise be the one unsealed answer to a bound request, so the
 > server seals a bodyless answer to a request that asked for a bound response (`r: 1` or `r: 2`) as an
 > empty `200` (an older client still gets the `204`). A tunnelled reply whose descriptor carries a null-body
 > status (101, 103, 204, 205, 304) is rebuilt with a null body, since a `Response` with any body for those

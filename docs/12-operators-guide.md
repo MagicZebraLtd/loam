@@ -117,6 +117,20 @@ The terminal's **Settings** screen changes the main network settings live (the s
 admin's) and remembers the port, a pinned join address and kiosk mode for the next start, in `cli.json` in
 the data folder.
 
+**One node per data folder.** A second `loam` on a folder that is already in use is refused, with a message
+naming the folder. (Its port search would otherwise step past the first node's port and start a second
+node on the same database, each with its own copy in memory: a reset on one would leave the other serving
+everything.) To run a second, separate network on the same computer, give it another `--data-dir`.
+
+**`config.json` and saved settings.** A `config.json` in the data folder sets the starting configuration.
+Once anyone saves a setting from the admin page or the terminal's Settings screen, the saved settings win
+over the file for every key, and a setting cleared there (the retention time, the panic token, the sync
+token, the admin passphrase, the chat service's key, the system prompt) stays cleared although the file
+still gives it. The node logs a warning at start-up naming any such key. From then on, change settings
+where you saved them. A node nobody has saved a setting on keeps reading the file, also after an Emergency
+Reset on an unencrypted node. A reset on a node encrypted with a passphrase (`--encrypt`) stores the
+settings it had as saved settings, so from then on those win over the file too.
+
 **Who can read the data folder.** On macOS, Linux and a Pi, a data folder LOAM creates is open only to the
 account that runs it (mode 0700). A folder you made yourself keeps the mode you gave it, often 0755, but
 what LOAM writes inside it stays private to that account: the database files, the files it writes itself
@@ -149,6 +163,15 @@ set the connection encryption to **required** (or the Hardened profile, which do
 **Connections** in §4 for where each host lets you change it), hand out the
 join link only to the people you mean, and expect the rate limits to be tested. It is not a hosted chat
 product and is not hardened as one.
+
+### Listening on IPv6: not for a crowd
+
+By default the node listens on IPv4 (`HOST` defaults to `0.0.0.0`). If you make it listen on IPv6, the
+limiter counts every address in one /64 as one source (`rateLimitKey` in `apps/server/src/rate-limit.ts`),
+and a home or venue network usually gives all its devices the same /64. Everyone on it then shares one
+budget for requests, handshakes, posts and uploads, so a crowd can use the minute up for each other. The
+claim and panic attempt limits are the exception: they count each address on its own, with a coarser
+bound on the whole /64. Keep a node that serves many people on IPv4.
 
 ### Behind an HTTPS reverse proxy: not supported
 

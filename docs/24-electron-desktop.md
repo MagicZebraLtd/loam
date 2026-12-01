@@ -380,9 +380,11 @@ pnpm --filter @loam/desktop test           # Vitest: 29 files, 202 tests
   toolchain.
 - **Never rebuild the SQLCipher driver in place.** The pnpm store copy is shared with the `loamnet` CLI, which
   needs the host-Node build; `native.mjs` only ever reads it.
-- **`ELECTRON_SKIP_BINARY_DOWNLOAD=1`** skips Electron's ~100 MB binary download at `pnpm install`. CI's main job
-  sets it (it never launches Electron); the desktop workflow does not. `electron` is in
-  `pnpm-workspace.yaml`'s `onlyBuiltDependencies` because its postinstall fetches the binary.
+- **Electron's binary is fetched on first use, not at `pnpm install`.** From Electron 45 the package has no
+  postinstall script and its `install.js` does not read `ELECTRON_SKIP_BINARY_DOWNLOAD`; `index.js` runs
+  `install.js` (about 100 MB) the first time something asks for the Electron path (`pnpm dev`, a smoke run),
+  so an install that never launches Electron downloads nothing. The variable is still set in CI's main job
+  and in `build-apk.yml`, where it now does nothing for Electron.
 - Running the renderer alone in a browser (`vite` from `apps/desktop`) works against a fake bridge
   (`src/renderer/lib/fake-bridge.ts`), for working on screens.
 
@@ -463,7 +465,7 @@ State today: **macOS builds are signed and notarized** (since 2026-10-22). Windo
 
 ## CI
 
-- **`ci.yml`** (every push and PR): sets `ELECTRON_SKIP_BINARY_DOWNLOAD=1`; the desktop's Vitest suites run
+- **`ci.yml`** (every push and PR): sets `ELECTRON_SKIP_BINARY_DOWNLOAD=1` (no effect on Electron 45); the desktop's Vitest suites run
   inside `pnpm test`, and a `Desktop typecheck` step runs `pnpm --filter @loam/desktop typecheck`.
 - **`build-desktop.yml`** (a `v*` tag, or manual with no Release): every action pinned to a commit SHA, read-only
   token. Jobs: `verify` (`check-versions`, on a tag against the tag) → `build-mac` (macos-15; builds the

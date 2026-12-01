@@ -389,7 +389,14 @@ previous network openable. A rollback that doesn't fully land says so in the err
 timeout, a Keystore error), the launcher sees an encrypted choice and locks instead of booting
 unencrypted with no hint and no database. The operation rides every `loam-db-key-response` as
 `newNetwork { id, config }` until the launcher acknowledges it (`loam-new-network-applied`), so a response
-the launcher timed out on is simply resent. main.js applies it through `new-network.js`
+the launcher timed out on is simply resent. The app also stores the operation in SecureStore
+(`loam.newNetwork`, `src/lib/pending-new-network.ts`) before it clears the previous network's keys, and
+removes it on the acknowledgement: Android can kill the app before the launcher has started (the Node
+runtime takes about ten seconds, up to a minute after an update), and without the stored copy the next
+launch offered to continue the previous network and booted its old configuration under the new storage
+mode. A launch loads the stored operation before it answers the launcher's first key request and sends it
+again under the same id; while one is stored, the opening screen's Continue is for the new network, and
+an Emergency Reset's close removes it with the setup record. main.js applies it through `new-network.js`
 `applyNewNetwork` before the boot decision reads the folder: durably write a `.loam-setup-pending` marker
 naming the operation, empty the folder (keeping the marker and the mode hint, which already holds the
 new network's mode), durably write `config.json`, then record the id in `.loam-setup-applied` and drop
@@ -741,14 +748,16 @@ support it); avoid Android-only Easy Connect for v1.
   the HTTP cache. On older Chromium WebViews, and wherever the site call throws, the origin-level fallback
   (`deleteOrigin`, in `deleteWebOriginData`) targets the IndexedDB message cache;
   the old localStorage token can remain, but the host no longer loads or reads that origin.)
-- WebView needs: `credentials`/cookies enabled (the app relies on the `loam_session` cookie —
-  `thirdPartyCookiesEnabled`, `sharedCookiesEnabled`), WebSocket allowed (works over `ws://` on the LAN;
-  fine in a WebView), and cleartext HTTP permitted for the LAN origin (Android `usesCleartextTraffic` /
-  network-security-config, since there's no TLS on a local hotspot).
+- WebView needs: `localStorage` and IndexedDB (unless the network is encrypted and the app refuses them), and
+  WebSocket allowed. The host network always requires encryption, so the WebView holds no cookie identity: it
+  is handed the node's transport key and the host token (`window.__loamHostTransportKey`,
+  `window.__loamHostDeviceToken`, `src/lib/host-injection.ts`), resumes a bound session with a sealed
+  `POST /api/session/resume`, and keeps its identity token in `localStorage`. The WebSocket (`ws://` to 127.0.0.1) works in a WebView, and cleartext HTTP is permitted to
+  `127.0.0.1` only (network-security-config; the embedded server has no TLS).
 - The client already supports a configurable server origin (`loam.serverUrl` in localStorage) and uses
   `credentials: "include"` — but same-origin (WebView → 127.0.0.1) is simplest; prefer that.
-- **Emergency reset from the host app** (in the host menu on a private, `hardened` network; at the bottom
-  of Encryption settings on every network) closes the app once everything is erased: the native
+- **Emergency reset from the host app** (in the host menu on every network, set apart at the bottom
+  (`src/components/host-menu.tsx`), and at the bottom of Encryption settings) closes the app once everything is erased: the native
   `closeApp()` (loam-hotspot module) stops the host service, finishes the task and kills the process. A
   nodejs-mobile runtime can't be started twice in one process, and reattaching to the wiped server left the
   launcher stuck ("Couldn't finish starting LOAM"), so the next launch is a fresh process that opens on the

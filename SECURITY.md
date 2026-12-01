@@ -150,6 +150,70 @@ the source with a written brief, and every finding is re-verified against the co
 regression test before it is counted as fixed. There has
 been no third-party human security audit yet. If you do one, we will link it here.
 
+### 2026-11: four review rounds and a release-readiness review (0.8.0)
+
+Four rounds ahead of 0.8.0 (the commit history records them as three outside reviews and one
+whole-codebase sweep), then a release-readiness review of the result. Each finding was re-checked against
+the source and covered by a test. Merged as PRs #188 to #191 (2026-11-11 and 12), #197 to #199
+(2026-11-25 and 26) and the 0.8.0 release-prep branch. Details and wording per fix are in
+[CHANGELOG.md](CHANGELOG.md) under 0.8.0.
+
+**Server**: a session with no user record could follow public channels unapproved (no route leaves a
+cookie session without a user row now, and `/ws` refuses one); a node admin could add themselves to a
+private channel; edit, delete, react and reply answered differently for a message the caller couldn't see
+than for an unknown id; a member could take another person's name or avatar seed, including with invisible
+characters; a banned member could claim admin, and a ban was shed by a host restart; the Emergency Reset
+left sync on, so a linked peer could hand wiped posts back (now every branch pauses sync); SQLCipher's
+driver spilled large sorts to unencrypted temporary files (`temp_store = MEMORY`); the panic and claim
+limiters now check an IPv6 /64's bound first, and the panic route refuses a caller over the limit before
+any scrypt; a reply could be used to test whether a post exists in a channel the caller can't see; a used
+link code could hand over a sync token; an imported author record could keep a local person's picture or
+copy a name; the assistant's saved key could be sent to an address other than the one it was saved for,
+and its requests followed redirects; the tunnel route shared the global request budget and locked
+out members who joined by the code.
+
+**Transport and client**: sealed replies are now bound to their request (`r: 2`) and a request target
+containing `#` is refused before the session lookup; a resume 401 could discard a member's identity token
+without proof; a sign-in token was sent to a different network at the same address (tokens are now stored
+with the host key they were issued under); cross-site state-changing requests and form-encodable bodies
+are refused; every `/api/` response is `no-store`; clients prune cached messages past the node's retention;
+the host machine's own browser keeps no IndexedDB copy on an encrypted node.
+
+**Android host, desktop and `loamnet`**: the host WebView loads from `127.0.0.1`, never `localhost`, and
+gets the host token, transport key and no-cache flag only on LOAM's own origin; every navigation goes
+through one decision function; every network the Android app hosts now requires transport encryption and an
+assistant on another computer must use HTTPS; after an Emergency Reset the setup record and all WebView
+storage are deleted; the desktop client window closes when the node stops and the host window sends only
+LOAM's own pages to the browser; `loamnet` defaults `NODE_ENV` to `production`, removes `LOAM_DB_KEY` from
+its environment once the server has started, and uses the listening port and `127.0.0.1` for local links;
+a tag build fails unless the macOS app is signed and notarized.
+
+The release-readiness review looked for what the earlier rounds' fixes had broken, and for what would hurt
+someone updating from 0.6.0 or 0.7.0. It found three regressions (a join link opened in a tab that already
+showed LOAM was ignored; phones pruned live messages when their clock and the host's disagreed; an
+Emergency Reset on an unencrypted node made the node stop reading `config.json`) and several older faults:
+a setting an admin had cleared, a panic token included, came back from `config.json` at the next start;
+two nodes could run on one data folder, so a reset on one left the other serving everything; looking
+through the security profiles in the admin page could change retention on the next save; and a new
+network on Android could start with the previous network's settings if the app was closed at the wrong
+moment. All are fixed in 0.8.0.
+
+### 2026-10-25: pre-launch reviews (0.7.0)
+
+Two pre-launch reviews of the whole code base, which the 0.7.0 changelog calls one external and one
+internal. Fixed in PR #177. Findings by kind: the Android host kept a plaintext cache of messages outside
+its encrypted database (it now keeps none, and pictures are served `no-store` on an encrypted network); a
+hardened network accepted an Ollama address off the local network; members were not told where the
+assistant's replies come from, and a switch from a local to an online assistant could send earlier chat
+history there; private channel ids were derived from their name; the panic route's timing
+revealed whether a token was set; the Android host wrote a log line per request to logcat. Security claims
+in the docs and public copy were also narrowed to what the code does.
+
+### 2026-10-09: release review of the 0.6.0 tree
+
+A whole-project review of the tree that became 0.6.0, recorded in [docs/audit-history.md](docs/audit-history.md)
+(PR #153). Every finding was fixed, with tests, before the 0.6.0 release.
+
 ### 2026-09-25: pre-release review (with the 2026-09-09 review's findings)
 
 Two reviews ahead of the 0.5.0 release, each finding re-verified against the source. **Fixed on
