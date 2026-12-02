@@ -38,8 +38,9 @@ onlyBuiltDependencies:
 minimumReleaseAge: 1440
 
 # `pnpm audit --prod --audit-level=high` runs in CI. These advisories have no usable patched release and
-# reach LOAM only through Expo (its build tooling, `expo` > `@expo/cli`, which runs on the build machine,
-# or the host app's own router); none reaches the server. Remove each entry once a fixed version exists.
+# reach LOAM only through the Android host's build tooling (`expo` > `@expo/cli` and nodejs-mobile-gyp,
+# which run on the build machine) or the host app's own router; none reaches the server. Remove each
+# entry once a fixed version exists.
 auditConfig:
   ignoreGhsas:
     # braces <=3.0.3: stack exhaustion on deeply nested patterns. Path: expo > @expo/cli >
@@ -59,3 +60,25 @@ auditConfig:
     # jest-worker > jest-util > picomatch (Metro file matching at build time, patterns from Expo's own
     # config, never from a LAN client).
     - GHSA-fc5q-39xc-vjpf
+    # tar below 8.0.0 (below 8.0.2 for GHSA-7c32-79xj-j3jp): thirteen advisories published on 2026-12-02.
+    # Each needs an archive written to attack the program unpacking it: links that leave the folder, forged
+    # header fields, memory or CPU used up. The fix is tar 8, which has a new interface; node-gyp 13.1,
+    # nodejs-mobile-gyp 0.4 and electron-builder 26.18 still ask for tar 7 or 6. Path:
+    # @comapeo/nodejs-mobile-react-native > nodejs-mobile-gyp > tar, which unpacks Node's headers when the
+    # Android build compiles a native module. LOAM's build never does: the SQLite drivers are vendored
+    # prebuilds and apps/app/nodejs-assets/BUILD_NATIVE_MODULES.txt is 0. Root package.json holds tar at
+    # exactly 7.5.21: 7.5.22 to 7.5.24 fix one of these (GHSA-ph3c-p786-j4rp) and add four more advisories.
+    # Remove these entries and that pin when the build tools take tar 8.
+    - GHSA-mhqm-9wj8-w7r4
+    - GHSA-jmj2-9c5q-vw73
+    - GHSA-hqgx-p3r3-2cfg
+    - GHSA-gvrf-jx37-rjv5
+    - GHSA-4pf9-5fpx-xmr6
+    - GHSA-3wwj-8j6r-q339
+    - GHSA-wpwg-r92p-fjjh
+    - GHSA-rgjp-p5j7-w36x
+    - GHSA-qv2w-fc3h-pm27
+    - GHSA-mpg7-vg3p-wc3m
+    - GHSA-ffhw-4r4q-5cwv
+    - GHSA-7c32-79xj-j3jp
+    - GHSA-ph3c-p786-j4rp
