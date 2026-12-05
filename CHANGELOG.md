@@ -7,6 +7,17 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
 ## [Unreleased]
 
 ### Fixed
+- **Settings saved on a "Private and short-lived" network now survive a restart.** Such a network starts
+  with a new database every time, and saved settings were kept in the database: whatever an admin changed
+  in the admin page (joining by approval, the Emergency Reset and its panic link, how long messages are
+  kept, the network's name) silently went back to its starting value the next time LOAM was opened. Each
+  save is now also written to the node's `config.json`. A sync token or a chat service key entered in the
+  admin page is not written to that plain file, so sync and that service are off after a restart and need
+  setting up again. The same applies to `loam --encrypt` with an empty passphrase. (docs/12)
+- **A change to the on-device assistant in the admin page no longer undoes the phone's model choice.** If
+  the host had switched model, or switched the model off, since LOAM started, saving any on-device field in
+  the admin page wrote the earlier choice back for the next start. Only the fields that were changed are
+  written now.
 - **At the edge of range, a member who joined by code could briefly act as a stranger.** When a reconnect
   got its first step through and lost the second, the member's app went on asking the node for things
   before the node knew who it was. On a network started from the desktop app, `loam` or a Raspberry Pi,

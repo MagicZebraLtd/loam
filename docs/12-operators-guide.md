@@ -133,6 +133,17 @@ an admin's change to it is written into the file. A node nobody has saved a sett
 Reset on an unencrypted node. A reset on a node encrypted with a passphrase (`--encrypt`) stores the
 settings it had as saved settings, so from then on those win over the file too.
 
+**A network that keeps nothing between starts** (a "Private and short-lived" network in the apps, `loam
+--encrypt` with an empty passphrase) has a new database at every start, and saved settings are stored in
+the database. Until 0.8.0 that meant every setting saved from the admin page or the Settings screen came
+back as the file's value, or the default, at the next start, with nothing to say so: joining open again,
+the Emergency Reset off and its panic link dead, the retention time gone. On such a network each save is
+now also written into `config.json` (the whole configuration, replacing the file), so the next start runs
+what was saved. Two things are not written there, because the file is not encrypted: a sync token and a
+chat service key that were entered in the admin page. Sync and that service are written as off, and need
+setting up again after a restart; a token or key that `config.json` already held is kept. If the file can't
+be written the save still applies until the node stops, and the log says so.
+
 **Who can read the data folder.** On macOS, Linux and a Pi, a data folder LOAM creates is open only to the
 account that runs it (mode 0700). A folder you made yourself keeps the mode you gave it, often 0755, but
 what LOAM writes inside it stays private to that account: the database files, the files it writes itself

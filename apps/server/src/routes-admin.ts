@@ -60,7 +60,24 @@ function writeThroughLauncherOwnedOnDevice(ctx: AppContext, previous: LoamConfig
     return "skipped";
   }
 
-  (llm as { onDevice: unknown }).onDevice = next.llm.onDevice;
+  // Only the fields this save changed go onto the block as the file holds it NOW. The launcher rewrites the
+  // block while the node runs (the model manager activating or switching off a model, effective at the next
+  // start), so the copy in memory can be older than the file: writing it back whole undid that.
+  const fileBlock = (llm as { onDevice: unknown }).onDevice;
+  const merged: Record<string, unknown> = fileBlock && typeof fileBlock === "object" ? { ...(fileBlock as Record<string, unknown>) } : {};
+  const before = previous.llm.onDevice as Record<string, unknown>;
+  const after = next.llm.onDevice as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) {
+      continue;
+    }
+    if (after[key] === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = after[key];
+    }
+  }
+  (llm as { onDevice: unknown }).onDevice = merged;
   return ctx.lifecycle.durableWriteFileSync(ctx.configPath, JSON.stringify(file, null, 2)) ? "written" : "failed";
 }
 
@@ -431,6 +448,16 @@ export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "fa
     return "failed";
   }
   ctx.appConfig = next;
+  // An ephemeral-key node's database, and the row just stored in it, is gone at the next start: config.json is
+  // the only place the save can outlive it (`keepConfigForNextStart`). The save stands either way, since a
+  // setting that lasts until the node stops still beats one that was refused (join by approval turned on
+  // in the middle of an event, say), but it must not be silent.
+  if (ctx.lifecycle.ephemeralDbKey && !ctx.lifecycle.keepConfigForNextStart(next)) {
+    ctx.server.log.error(
+      "The settings were saved for this run only: config.json could not be written, and this node's database " +
+        "is new at every start, so they will be lost when it stops.",
+    );
+  }
   // `required` (set directly, or by the hardened profile) is checked when a socket connects; a socket that
   // connected under `optional` without a bound session would otherwise keep receiving every event, in the
   // clear if it had no session key. Close those the moment the mode changes, before anything below can

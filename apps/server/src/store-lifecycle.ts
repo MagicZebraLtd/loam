@@ -1740,10 +1740,63 @@ export function createStoreLifecycle(deps: StoreLifecycleDeps) {
     return false;
   }
 
+  /**
+   * Write an admin's saved settings where the next start of an EPHEMERAL-key node will find them. Such a node's
+   * database is new at every start, and the `config` row every save is stored in goes with it, so without this
+   * a join policy, a retention time, an armed Emergency Reset and its panic token, or a network name saved
+   * from the admin page all came back as config.json's values (or the defaults) at the next start, with
+   * nothing to say so. config.json is the only place that outlives the database, and the next start layers it
+   * over the defaults exactly as this writes it.
+   *
+   * Three things are not taken from `config`:
+   * - `sync.token` and the chat service's `apiKey`, the two plaintext bearer secrets. They are kept only when
+   *   config.json already holds the same value (the operator put it there); one set from the admin page lives
+   *   in the encrypted database alone and is not copied into a plain file, and what depended on it (sync, the
+   *   chat service) is written as off, as `sanitizeConfigForRestart` does, not left on without its secret:
+   *   sync with no token would be open to any peer.
+   * - `llm.onDevice`, when config.json carries it: that block is the launcher's (an admin edit of it has
+   *   already been written through by the caller).
+   *
+   * @returns whether the file was written durably. The caller's save stands either way; a `false` means it
+   *   lasts until the node stops.
+   */
+  function keepConfigForNextStart(config: LoamConfig): boolean {
+    let file: unknown;
+    try {
+      file = JSON.parse(readFileSync(configPath, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        log.error(error, "Could not read config.json to keep the saved settings for the next start");
+        return false;
+      }
+    }
+    const fileSync = (file as { sync?: { token?: unknown } } | undefined)?.sync;
+    const fileLlm = (file as { llm?: { onDevice?: unknown; openai?: { apiKey?: unknown } } } | undefined)?.llm;
+    const { apiKey, apiKeySet: _never, ...openai } = config.llm.openai;
+    void _never;
+    const keepToken = config.sync.token !== undefined && config.sync.token === fileSync?.token;
+    const keepKey = apiKey !== undefined && apiKey === fileLlm?.openai?.apiKey;
+    const next = {
+      ...config,
+      sync: {
+        ...config.sync,
+        token: keepToken ? config.sync.token : undefined,
+        enabled: config.sync.token !== undefined && !keepToken ? false : config.sync.enabled,
+      },
+      llm: {
+        ...config.llm,
+        onDevice: fileLlm?.onDevice !== undefined ? fileLlm.onDevice : config.llm.onDevice,
+        openai: { ...openai, ...(keepKey ? { apiKey } : {}), enabled: apiKey !== undefined && !keepKey ? false : openai.enabled },
+      },
+    };
+    return durableWriteFileSync(configPath, JSON.stringify(next, null, 2));
+  }
+
   return {
     state,
     wipeRestartHook,
     persistConfigForRestart,
+    keepConfigForNextStart,
     dbPath,
     ephemeralDbKey,
     openLoamStore,
