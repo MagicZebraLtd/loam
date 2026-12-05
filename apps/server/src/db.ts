@@ -751,6 +751,23 @@ export function storageFailureReason(error: unknown): string | undefined {
 }
 
 /**
+ * Whether a failed write says the storage is FULL, and nothing else: SQLite's FULL (13) from either driver,
+ * or the operating system's ENOSPC or EDQUOT. Narrower than {@link storageFailureReason} on purpose. This
+ * one words an answer to a member ("the host's device is out of storage"), and a locked or read-only file
+ * is a different fault that sentence would misreport.
+ */
+export function storageIsFull(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const { code, errcode } = error as { code?: unknown; errcode?: unknown };
+  if (code === "ERR_SQLITE_ERROR") {
+    return typeof errcode === "number" && (errcode & 0xff) === 13;
+  }
+  return code === "SQLITE_FULL" || (typeof code === "string" && code.startsWith("SQLITE_FULL_")) || code === "ENOSPC" || code === "EDQUOT";
+}
+
+/**
  * Load the SQLCipher driver and open (then close) a throwaway in-memory database, the same check the
  * Android launcher runs before an encrypted boot. `require` alone only loads the JS wrapper; the native
  * addon is dlopen'd by the first `new Database()`, so a missing or wrong-ABI binary only shows up there.

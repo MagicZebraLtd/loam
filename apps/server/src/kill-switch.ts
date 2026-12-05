@@ -474,8 +474,8 @@ export function createKillSwitch(ctx: AppContext) {
           // write-ahead log and the journal needs room for its file. A restart would serve every message again,
           // and a second reset would fail the same way, so on a full disk the reset could never work. Delete the
           // database files instead, which needs no room and gives some back. It is the wipe the boot-time resume
-          // runs from a journal, and the one the encrypted branches run: fail closed on any file that can't be
-          // proven gone, then a fresh database with the config row put back.
+          // runs from a journal, and the one the fixed-key branches run: fail closed on any file that can't be
+          // proven gone durably, then a fresh database with the config row put back.
           ctx.server.log.error(
             logicalWipeError,
             "Kill switch (plaintext): the logical wipe failed with no wipe journal on disk; deleting the database files instead",
@@ -485,12 +485,15 @@ export function createKillSwitch(ctx: AppContext) {
           } catch (closeError) {
             ctx.server.log.warn(closeError, "Kill switch (plaintext): closing the store before deleting its files failed");
           }
-          const deletion = ctx.lifecycle.deleteAndVerifyDbArtifacts();
+          // The whole inventory (database files, media, recovery snapshots), with the folder synced: no journal
+          // exists to finish this wipe at the next start, so an unlink a power cut rolled back would put the old
+          // `loam.db` back and the next boot would serve it.
+          const deletion = ctx.lifecycle.deleteAndVerifyAllWipeArtifactsDurable();
           if (!deletion.ok) {
             const remaining = [...deletion.survivors, ...deletion.errors].join(", ");
             return lockDownAndReportIncomplete(
               `KILL SWITCH NOTICE: the logical wipe failed and the database files could not be deleted and VERIFIED ` +
-                `gone (${remaining}). ${restartAdvice()}`,
+                `gone durably (${remaining}). ${restartAdvice()}`,
             );
           }
           ctx.store = ctx.lifecycle.openLoamStore();
@@ -498,6 +501,10 @@ export function createKillSwitch(ctx: AppContext) {
             ctx.store.setConfigValue("config", configRowToKeep);
           }
           syncPauseUnstored = false;
+          // The row just written is the only copy of the saved settings left, and the store commits without a
+          // sync: fold it into the file before the reset is reported done (a checkpoint that fails throws, and
+          // the guard below reports the reset incomplete).
+          ctx.store.checkpoint();
         }
         // wipeAll keeps the live plaintext DB open (and its config), but stale
         // migration/recovery artifacts from a PRIOR encrypted era — the legacy-key `.premigration` snapshot

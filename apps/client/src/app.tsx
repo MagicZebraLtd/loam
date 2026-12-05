@@ -1458,6 +1458,10 @@ function LoamApp() {
     async (request: MessageCreateRequest) => {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const heldReactionIds =
+        request.type === "reaction" && request.on === false
+          ? ownReactionIds(messagesRef.current, currentUserIdRef.current, request.targetMessageId, request.reaction)
+          : undefined;
 
       try {
         const response = await encryptedFetch("POST", "/api/messages", request, {
@@ -1494,9 +1498,10 @@ function LoamApp() {
         }
 
         // The node had already taken this reaction away: this tap repeated a removal whose answer was lost.
-        // The copy still shown here is the only one left, so drop it.
-        if (result.unchanged && request.type === "reaction" && request.on === false) {
-          for (const id of ownReactionIds(messagesRef.current, currentUserIdRef.current, request.targetMessageId, request.reaction)) {
+        // The copy still shown here is the only one left, so drop it. Only the copies held when the tap was
+        // sent: one that another tab added while this request was out is a new reaction the node still has.
+        if (result.unchanged && heldReactionIds) {
+          for (const id of heldReactionIds) {
             removeMessage(id);
           }
         }

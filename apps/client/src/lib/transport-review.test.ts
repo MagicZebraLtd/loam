@@ -1,5 +1,6 @@
 import { createTransportIdentity, openTransport, sealTransport, transportServerAccept } from "@loam/crypto";
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -21,6 +22,7 @@ import {
   rejectPendingHostKey,
   releaseImageUrl,
   resetTransportStateForTests,
+  resumeIdentity,
   retainImageUrl,
   TransportNeedsQrError,
   UnsealedResponseError,
@@ -570,6 +572,41 @@ describe("clearing the image cache while images are mounted (review 2026-09-25 #
       bindSessionForTests();
       await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/pinned"));
       expect(fetch.mock.calls.every(([url]) => !String(url).endsWith("/img/a"))).toBe(true);
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+  });
+
+  it("a mounted image shows nothing while the session is unbound and loads once the resume binds it", async () => {
+    const host = createTransportIdentity();
+    window.location.hash = `#k=${host.publicKey}`;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const fetch = vi.fn(tunnelNode(host, () => ({ status: 200, json: {} })));
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test/bound");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    function Img() {
+      return h("img", { src: useEncryptedImage("/img/a") });
+    }
+    const tunnelCalls = (): number => fetch.mock.calls.filter(([url]) => String(url) === "/api/transport/tunnel").length;
+    try {
+      await ensureSession("optional", host.publicKey);
+      // `act` runs the hook's effect now, so the image is asked for while the session is still unbound.
+      await act(async () => {
+        render(h(Img, null), container);
+        for (let i = 0; i < 10; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      });
+      // Unbound: no request runs, so the image waits rather than resolving to nothing for good.
+      expect(container.querySelector("img")?.hasAttribute("src")).toBe(false);
+      expect(tunnelCalls()).toBe(0);
+
+      await resumeIdentity();
+      await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/bound"));
+      expect(tunnelCalls()).toBe(1);
     } finally {
       render(null, container);
       container.remove();

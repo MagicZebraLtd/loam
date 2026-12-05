@@ -38,6 +38,12 @@ let nodeClockLeadMs: number | undefined;
  */
 let nodeClockFromAnswer = false;
 
+/** The latest device time the report has been checked at (see {@link nodeClockReported}). */
+let latestDeviceNow = 0;
+
+/** How far this device's clock may step back before the reported lead is no longer trusted. */
+const DEVICE_CLOCK_STEP_BACK_MS = 60_000;
+
 /** A lead worth keeping: a whole number of milliseconds. */
 function usableLead(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
@@ -52,12 +58,27 @@ export function noteNodeClock(serverTime: number | undefined, deviceNow = Date.n
   if (typeof serverTime === "number" && Number.isSafeInteger(serverTime) && serverTime > 0) {
     nodeClockLeadMs = serverTime - deviceNow;
     nodeClockFromAnswer = true;
+    latestDeviceNow = deviceNow;
   }
 }
 
-/** Whether the node has reported its clock in this page load (a lead restored from an earlier visit is not). */
-export function nodeClockReported(): boolean {
-  return nodeClockFromAnswer;
+/**
+ * Whether the node has reported its clock in this page load (a lead restored from an earlier visit is not),
+ * and this device's clock has not gone back since. The lead is measured against this device's clock, so one
+ * set back (by hand, or a late time sync) by more than a minute takes the estimate back with it, and an
+ * offline device would keep what has expired: the report stops counting until the node's next one, so
+ * {@link expiredMessageIds} catches up to the newest stamp held again. Cheap, as it runs on every prune.
+ */
+export function nodeClockReported(deviceNow = Date.now()): boolean {
+  if (!nodeClockFromAnswer) {
+    return false;
+  }
+  if (deviceNow < latestDeviceNow - DEVICE_CLOCK_STEP_BACK_MS) {
+    nodeClockFromAnswer = false;
+    return false;
+  }
+  latestDeviceNow = Math.max(latestDeviceNow, deviceNow);
+  return true;
 }
 
 /**
@@ -89,6 +110,7 @@ export function restoreNodeClock(records: readonly { id: string }[]): void {
 export function forgetNodeClockForTests(): void {
   nodeClockLeadMs = undefined;
   nodeClockFromAnswer = false;
+  latestDeviceNow = 0;
 }
 
 /**

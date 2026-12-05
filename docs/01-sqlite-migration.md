@@ -256,9 +256,10 @@ launcher side) talk over the existing `nodejs.channel` bridge, mirroring the req
    plaintext-probe / start-fresh chain: nothing on disk is touched, and a start-fresh confirmation left
    from an earlier screen is not honoured. The hosts say the disk may be full and offer Retry; none of
    them asks for the passphrase again or offers to set the database aside. A wrong key and a damaged file
-   (NOTADB, CORRUPT) still go down the recovery chain as before. The check of a leftover
-   `loam.db.premigration` backup also leaves both files alone when its probe fails this way, where it
-   used to restore the old snapshot over the live database.
+   (NOTADB, CORRUPT) still go down the recovery chain as before. On a boot with a key, the check
+   of a leftover `loam.db.premigration` backup also leaves both files alone when its probe fails this way,
+   where it used to restore the old snapshot over the live database. (A boot with no key has no probe and
+   restores the backup as before.)
 5. **Ephemeral wipe.** For `mode === 'ephemeral'`, main.js deletes any stale `loam.db`/`loam.db-wal`/
    `loam.db-shm` files in `dataDir` (best-effort, `ENOENT` ignored) *before* requiring the server —
    because the key is fresh every launch, a DB encrypted under a previous launch's key can never be

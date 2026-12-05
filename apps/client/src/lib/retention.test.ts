@@ -136,14 +136,37 @@ describe("the node's clock", () => {
 
     // Once the node has reported its clock in this page load, that clock decides.
     noteNodeClock(hostNow, deviceNow);
-    expect(nodeClockReported()).toBe(true);
-    expect(expiredMessageIds([early, fresh], [], HOUR, nodeNow(deviceNow), nodeClockReported()).size).toBe(0);
+    expect(nodeClockReported(deviceNow)).toBe(true);
+    expect(expiredMessageIds([early, fresh], [], HOUR, nodeNow(deviceNow), nodeClockReported(deviceNow)).size).toBe(0);
     // And something really past the TTL by that clock still goes.
     const stale = { ...fresh, id: "stale", createdAt: hostNow - 2 * HOUR } as Message;
-    expect([...expiredMessageIds([early, fresh, stale], [], HOUR, nodeNow(deviceNow), nodeClockReported())]).toEqual(["stale"]);
+    expect([...expiredMessageIds([early, fresh, stale], [], HOUR, nodeNow(deviceNow), nodeClockReported(deviceNow))]).toEqual(["stale"]);
 
     forgetNodeClockForTests();
     expect(nodeClockReported()).toBe(false);
+  });
+
+  it("stops trusting the report when this device's clock goes back, until the node reports again", () => {
+    // Retention is an hour; the newest message held was stamped a minute ago by the node.
+    const newest = { id: "newest", type: "channelPost", channelId: "general", authorId: "user.a", body: "n", createdAt: deviceNow - 60_000 } as Message;
+    const stale = { ...newest, id: "stale", createdAt: deviceNow - 90 * 60_000 } as Message;
+    noteNodeClock(deviceNow, deviceNow);
+    expect(nodeClockReported(deviceNow)).toBe(true);
+
+    // A clock that only moves forward changes nothing.
+    expect(nodeClockReported(deviceNow + 30_000)).toBe(true);
+    expect(nodeClockReported(deviceNow + HOUR)).toBe(true);
+
+    // Then the device clock is set two hours back. By the estimate alone "stale" is fresh again; the catch-up
+    // to the newest stamp held still expires it.
+    const setBack = deviceNow - HOUR;
+    expect(nodeClockReported(setBack)).toBe(false);
+    expect([...expiredMessageIds([newest, stale], [], HOUR, nodeNow(setBack), nodeClockReported(setBack))]).toEqual(["stale"]);
+
+    // The node's next report is trusted again.
+    noteNodeClock(deviceNow + HOUR, setBack);
+    expect(nodeClockReported(setBack)).toBe(true);
+    expect(nodeClockReported(setBack + 1_000)).toBe(true);
   });
 
   it("is remembered with the TTL for an offline start, and a fresh report wins over the remembered one", async () => {

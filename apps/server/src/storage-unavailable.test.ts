@@ -205,25 +205,31 @@ describe("a write that fails because the host's storage is full", () => {
       const response = await post(app, alice.cookie, "will not fit");
 
       expect(response.statusCode).toBe(507);
-      expect(response.json()).toEqual({
-        error: "The host's storage is full or can't be written to",
-        code: "storage_unavailable",
-      });
+      expect(response.json()).toEqual({ error: "The host's storage is full", code: "storage_unavailable" });
       expect(await servedBodies(app, alice.cookie)).not.toContain("will not fit");
     });
   }
 
-  it("keeps the generic 500 internal_error for any other failure", async () => {
-    const { app } = await makeApp();
-    const alice = await newSession(app);
-    app.store.insertMessage = () => {
-      throw new Error("boom");
-    };
+  // A locked or read-only file is a storage failure too, but not a full disk: "out of storage" would be wrong.
+  const otherFailures = {
+    "an ordinary error": () => new Error("boom"),
+    "a locked database": () => Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR", errcode: 5 }),
+    "a read-only database": () => Object.assign(new Error("attempt to write a readonly database"), { code: "SQLITE_READONLY" }),
+  };
 
-    const response = await post(app, alice.cookie, "goes nowhere");
+  for (const [name, failure] of Object.entries(otherFailures)) {
+    it(`keeps the generic 500 internal_error for ${name}`, async () => {
+      const { app } = await makeApp();
+      const alice = await newSession(app);
+      app.store.insertMessage = () => {
+        throw failure();
+      };
 
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toEqual({ error: "Internal server error", code: "internal_error" });
-    expect(await servedBodies(app, alice.cookie)).not.toContain("goes nowhere");
-  });
+      const response = await post(app, alice.cookie, "goes nowhere");
+
+      expect(response.statusCode).toBe(500);
+      expect(response.json()).toEqual({ error: "Internal server error", code: "internal_error" });
+      expect(await servedBodies(app, alice.cookie)).not.toContain("goes nowhere");
+    });
+  }
 });

@@ -18,7 +18,7 @@ import {
   reopenApp,
   teardownApps,
 } from "./test-support/app-harness.js";
-import { lstatFailure, mkdirGate, resetFsFaults, rmGate, wipeMarkerWriteFailure } from "./test-support/fs-faults.js";
+import { lstatFailure, mkdirGate, openSyncFailure, resetFsFaults, rmGate, wipeMarkerWriteFailure } from "./test-support/fs-faults.js";
 
 // `node:fs` fault-injection seams (inert unless a test arms one): see test-support/fs-faults.ts.
 vi.mock("node:fs", async (importOriginal) =>
@@ -651,6 +651,26 @@ describe("kill switch", () => {
     ).json() as { killSwitch: { enabled: boolean }; retention: { messageTtlMs?: number } };
     expect(kept).toMatchObject({ killSwitch: { enabled: true }, retention: { messageTtlMs: 3_600_000 } });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "does not call a full-disk reset done when the file deletion can't be made durable",
+    async () => {
+      const { app, dataDir } = await makeApp({ killSwitch: { enabled: true } });
+      const admin = await newSession(app);
+
+      wipeMarkerWriteFailure.armed = true;
+      app.store.wipeAll = () => {
+        throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+      };
+      // The folder can't be synced after the unlinks: with no journal to finish the wipe at the next start, a
+      // power cut could bring the old database back, so the reset must not report success.
+      openSyncFailure.path = dataDir;
+      const wipe = await postKillSwitch(app, admin.cookie);
+      expect(wipe.statusCode).toBe(503);
+      expect(wipe.json()).toMatchObject({ code: "wipe_unrecorded", journaled: false });
+      expect((await app.server.inject({ method: "GET", url: "/api/config", headers: { cookie: admin.cookie } })).statusCode).toBe(503);
+    },
+  );
 
   it("answers wipe_unrecorded with journaled false when the wipe could be neither recorded nor carried out, so no client promises a restart will finish it", async () => {
     const { app, dataDir } = await makeApp({ killSwitch: { enabled: true } });

@@ -56,8 +56,25 @@ type MarkName = keyof typeof MARK;
 
 const ALL_MARKS = Object.keys(MARK) as MarkName[];
 
+/**
+ * One address per person, as on a real network. Every `inject` otherwise comes from the same address, and
+ * past 300 requests in a minute the node answers 429 before any handler runs: a refused probe holds no
+ * marker, so it would pass for a clean one.
+ */
+const addresses = new Map<string, string>();
+
+function addressOf(cookie: string | undefined): string {
+  const key = cookie ?? "no cookie";
+  let address = addresses.get(key);
+  if (!address) {
+    address = `10.30.${Math.floor(addresses.size / 250)}.${(addresses.size % 250) + 1}`;
+    addresses.set(key, address);
+  }
+  return address;
+}
+
 function send(app: LoamApp, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, cookie?: string, payload?: object): Promise<InjectResponse> {
-  return app.server.inject({ method, url, headers: cookie ? { cookie } : {}, ...(payload ? { payload } : {}) });
+  return app.server.inject({ method, url, headers: cookie ? { cookie } : {}, remoteAddress: addressOf(cookie), ...(payload ? { payload } : {}) });
 }
 
 async function created<T>(response: InjectResponse): Promise<T> {
@@ -258,21 +275,32 @@ describe("content stays inside its audience", () => {
     const { app } = seeded;
 
     /**
-     * What each outsider may see, by design:
+     * What an outsider may see, by design, and WHERE. An allowance holds for the named route only, so a
+     * reported message turning up in an admin's DM listing, say, still fails:
      * - an admin or moderator reads a reported message and the reporter's note in the report queue;
-     * - an admin manages private channels without joining them, so sees their names (docs/12);
-     * - a moderator's history includes shadow-banned authors' posts.
-     * Everything else is forbidden to everyone outside the conversation.
+     * - an admin manages private channels without joining them, so the admin channel list, and the answer to
+     *   an admin's own edit of one, name them (docs/12);
+     * - a shadow-banned author still sees their own post.
      */
-    const allowed: Record<string, MarkName[]> = {
-      admin: ["dmReported", "reportNote", "privName", "shadowPost"],
-      moderator: ["dmReported", "reportNote", "shadowPost"],
-      carol: [],
-      banned: [],
-      pending: [],
-      shadowed: ["shadowPost"],
-      "no cookie": [],
+    const allowedAt: Record<string, { mark: MarkName; method: string; url: RegExp }[]> = {
+      admin: [
+        { mark: "dmReported", method: "GET", url: /^\/api\/moderation\/reports$/ },
+        { mark: "reportNote", method: "GET", url: /^\/api\/moderation\/reports$/ },
+        { mark: "privName", method: "GET", url: /^\/api\/admin\/channels$/ },
+        // Renaming or describing one answers with the channel record, which holds the name it already lists.
+        { mark: "privName", method: "PATCH", url: /^\/api\/channels\/[^/]+$/ },
+      ],
+      moderator: [
+        { mark: "dmReported", method: "GET", url: /^\/api\/moderation\/reports$/ },
+        { mark: "reportNote", method: "GET", url: /^\/api\/moderation\/reports$/ },
+      ],
+      shadowed: [
+        { mark: "shadowPost", method: "GET", url: /^\/api\/messages\/general$/ },
+        { mark: "shadowPost", method: "GET", url: /^\/api\/search\?/ },
+      ],
     };
+    const allowed = (caller: string, mark: MarkName, probe: Probe): boolean =>
+      (allowedAt[caller] ?? []).some((entry) => entry.mark === mark && entry.method === probe.method && entry.url.test(probe.url));
     const callers: Record<string, string | undefined> = {
       admin: seeded.admin.cookie,
       moderator: seeded.moderator.cookie,
@@ -296,10 +324,12 @@ describe("content stays inside its audience", () => {
     const scan = async (caller: string, cookie: string | undefined, probe: Probe): Promise<void> => {
       const response = await send(app, probe.method, probe.url, cookie, probe.payload);
       expect(response.statusCode, `${caller} ${probe.method} ${probe.url}`).toBeLessThan(500);
+      // A probe the rate limiter refused checked nothing.
+      expect(response.statusCode, `${caller} ${probe.method} ${probe.url}`).not.toBe(429);
       // The raw payload covers file downloads as well as JSON; headers carry a download's file name.
       const text = `${response.rawPayload.toString("utf8")}\n${JSON.stringify(response.headers)}`;
       for (const mark of marksIn(text)) {
-        if (!allowed[caller]?.includes(mark)) {
+        if (!allowed(caller, mark, probe)) {
           leaks.push(`${caller}: ${probe.method} ${probe.url} answered ${response.statusCode} with ${mark}`);
         }
       }

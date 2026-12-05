@@ -1774,8 +1774,11 @@ export function createStoreLifecycle(deps: StoreLifecycleDeps) {
     const fileLlm = (file as { llm?: { onDevice?: unknown; openai?: { apiKey?: unknown } } } | undefined)?.llm;
     const { apiKey, apiKeySet: _never, ...openai } = config.llm.openai;
     void _never;
-    const keepToken = config.sync.token !== undefined && config.sync.token === fileSync?.token;
-    const keepKey = apiKey !== undefined && apiKey === fileLlm?.openai?.apiKey;
+    // The loader trims both secrets, so the file's own spelling is trimmed before it is compared: a token the
+    // operator wrote with a space after it is still the token the file held.
+    const fileValue = (value: unknown): string | undefined => (typeof value === "string" ? value.trim() || undefined : undefined);
+    const keepToken = config.sync.token !== undefined && config.sync.token === fileValue(fileSync?.token);
+    const keepKey = apiKey !== undefined && apiKey === fileValue(fileLlm?.openai?.apiKey);
     const next = {
       ...config,
       sync: {

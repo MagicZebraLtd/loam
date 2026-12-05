@@ -271,8 +271,8 @@ export const ERROR_CODES: Record<string, ServerErrorCode> = {
   "Someone here already uses that name": "display_name_taken",
   // The generic 5xx body (see the app's error handler) — internal detail is logged, never returned.
   "Internal server error": "internal_error",
-  // The 507 the error handler answers when a write fails because the host's disk is full or read-only.
-  "The host's storage is full or can't be written to": "storage_unavailable",
+  // The 507 the error handler answers when a write fails because the host's disk is full.
+  "The host's storage is full": "storage_unavailable",
   // A request whose `Host` names something this node doesn't serve (DNS rebinding): 421.
   "This address isn't served by this LOAM node": "host_not_allowed",
   // Every other refusal string needs a code too, or a 15-locale client shows English. Several

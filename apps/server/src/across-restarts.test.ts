@@ -158,6 +158,22 @@ describe("ephemeral-key node: the database is new at every start, the settings a
     expect(plain(next.host.config())).toEqual(before);
   });
 
+  it("keeps a file-held token and key the operator wrote with stray spaces (the loader trims them)", async () => {
+    const { app, dataDir } = await makeApp(
+      {
+        sync: { enabled: true, token: `  ${SYNC}  `, peers: [{ url: "http://192.0.2.1:3000" }] },
+        llm: { openai: { enabled: true, baseUrl: "https://chat.example/v1", model: "m", apiKey: " sk-file " } },
+      },
+      ephemeral,
+    );
+    expect(app.host.updateConfig({ node: { name: "renamed" } } as never).ok).toBe(true);
+    const before = plain(app.host.config());
+    const next = await restart(app, dataDir, ephemeral);
+    const after = next.host.config() as { sync: { enabled: boolean }; llm: { openai: { enabled: boolean; apiKeySet?: boolean } } };
+    expect(plain(after)).toEqual(before);
+    expect({ sync: after.sync.enabled, chat: after.llm.openai.enabled, key: after.llm.openai.apiKeySet }).toEqual({ sync: true, chat: true, key: true });
+  });
+
   it("does not copy a chat key pasted into the admin page into the plain file, and writes that service as off", async () => {
     const { app, dataDir } = await makeApp(undefined, ephemeral);
     expect(

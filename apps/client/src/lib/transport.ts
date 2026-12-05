@@ -994,11 +994,14 @@ async function reHandshake(): Promise<boolean> {
   if (reHandshakeInFlight) {
     return reHandshakeInFlight;
   }
+  const imageModeBefore = getImageTransportMode();
   reHandshakeInFlight = doReHandshake();
   try {
     return await reHandshakeInFlight;
   } finally {
     reHandshakeInFlight = undefined;
+    // Images count the tunnel as ready while this runs; one that leaves the session unbound makes them wait.
+    if (getImageTransportMode() !== imageModeBefore) notifyImageTransportChanged();
   }
 }
 
@@ -1568,9 +1571,12 @@ export function isTunnelActive(): boolean {
   return !!session && lastParams?.mode === "required";
 }
 
-/** A QR pin requires a tunnel even before a handshake finishes on an Optional node. */
+/** A QR pin requires a tunnel even before a handshake finishes on an Optional node. The tunnel counts as
+ * ready only on a bound session, or while a reconnect is binding one (a request then waits for it): no
+ * request runs on an unbound session, so an image asked for there would resolve to nothing, and only a
+ * change in this answer makes a mounted image ask again. */
 export function getImageTransportMode(): "direct" | "pending" | "tunnel" {
-  if (isTunnelActive() && sessionQrVerified && !isHostKeyPinBroken()) return "tunnel";
+  if (isTunnelActive() && sessionQrVerified && !isHostKeyPinBroken() && (session?.bound || reHandshakeInFlight)) return "tunnel";
   return plaintextRefused() ? "pending" : "direct";
 }
 
@@ -1937,8 +1943,10 @@ export async function logoutSecureIdentity(init: EncryptedFetchInit = {}): Promi
     // Best effort — the local clear below still runs (the network is the threat model).
   } finally {
     clearStoredIdentityToken();
-    if (session) {
+    if (session?.bound) {
       session.bound = false;
+      // Mounted images must hear the tunnel is gone, or the next bind would look like no change to them.
+      notifyImageTransportChanged();
     }
   }
   return revoked;
@@ -2005,8 +2013,9 @@ export async function wipeServerCredentials(timeoutMs: number): Promise<void> {
  * fake node has no resume route. Never called from app code, where only a sealed resume binds a session.
  */
 export function bindSessionForTests(): void {
-  if (session) {
+  if (session && !session.bound) {
     session.bound = true;
+    notifyImageTransportChanged();
   }
 }
 

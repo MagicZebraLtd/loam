@@ -37,7 +37,7 @@ import { generateDisplayName } from "@loam/display-name";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 
 import type { StoredRowReport } from "./db.js";
-import { storageFailureReason } from "./db.js";
+import { storageIsFull } from "./db.js";
 import {
   CLOUD_ASSISTANT_REFUSED,
   createLlmLayer,
@@ -173,10 +173,11 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
     }
 
     request.log.error(error);
-    // A full or read-only disk fails every write the same way, and nothing was stored. Say so with its own
-    // code, so a member can tell the host what is wrong instead of seeing a generic failure.
-    if (storageFailureReason(error) !== undefined) {
-      return reply.code(507).send(errorBody("The host's storage is full or can't be written to"));
+    // A full disk fails every write the same way, and nothing was stored. Say so with its own code, so a
+    // member can tell the host what is wrong instead of seeing a generic failure. Only a full disk: a locked
+    // or read-only file is a different fault, and stays the generic answer.
+    if (storageIsFull(error)) {
+      return reply.code(507).send(errorBody("The host's storage is full"));
     }
     return reply.code(statusCode).send(errorBody("Internal server error"));
   });

@@ -310,6 +310,42 @@ describe("identity-change purge at boot", () => {
   });
 });
 
+describe("a reaction removal the node answers as already done", () => {
+  it("drops only the reactions held when it was sent, not one another tab added meanwhile", async () => {
+    const reaction = (id: string, createdAt: number): Message =>
+      ({ id, type: "reaction", targetMessageId: "m1", reaction: "👍", authorId: me.id, createdAt }) as Message;
+    await seedCache({ messages: [post("m1", troll.id, "a post"), reaction("r1", 101)] });
+    LiveWebSocket.sockets = [];
+    vi.stubGlobal("WebSocket", LiveWebSocket);
+    const fetchMock = stubNode({ content: true, blocks: [] });
+    const answer = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/messages" && init?.method === "POST") {
+        await held;
+        return json({ unchanged: true });
+      }
+      return answer(url, init);
+    });
+    const host = await boot("/channel/general");
+    const socket = LiveWebSocket.sockets.at(-1)!;
+    socket.open();
+    await settle();
+    host.querySelector<HTMLButtonElement>(".reaction-chip.is-active")!.click();
+    await settle(5);
+
+    // While the removal is out, the same person's other tab adds the reaction again.
+    socket.deliver({ type: "messageCreated", message: reaction("r2", 102) });
+    await settle();
+    release();
+    await settle();
+
+    expect(host.querySelector(".reaction-chip.is-active")).not.toBeNull();
+    expect((await getAllRecords<{ id: string }>("messages")).map((record) => record.id)).toContain("r2");
+  });
+});
+
 describe("message retention on this device (review 2026-11-07 F-030)", () => {
   const HOUR = 3_600_000;
   const aged = (id: string, ageMs: number, body: string): Message => ({ ...post(id, troll.id, body), createdAt: Date.now() - ageMs }) as Message;

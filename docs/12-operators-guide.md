@@ -142,7 +142,9 @@ now also written into `config.json` (the whole configuration, replacing the file
 what was saved. Two things are not written there, because the file is not encrypted: a sync token and a
 chat service key that were entered in the admin page. Sync and that service are written as off, and need
 setting up again after a restart; a token or key that `config.json` already held is kept. If the file can't
-be written the save still applies until the node stops, and the log says so.
+be written the save still applies until the node stops, and the log says so. The one exception is a save
+that changes `llm.onDevice` where `config.json` carries that block: it is refused, as on any other network,
+because the file is where that block lives.
 
 **Who can read the data folder.** On macOS, Linux and a Pi, a data folder LOAM creates is open only to the
 account that runs it (mode 0700). A folder you made yourself keeps the mode you gave it, often 0755, but

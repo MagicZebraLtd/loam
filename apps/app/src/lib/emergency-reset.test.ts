@@ -210,6 +210,30 @@ describe('closeAfterReset', () => {
     expect(order).toEqual(['files', 'setup-record', 'passphrase', 'web-data', 'close']);
   });
 
+  it('still closes LOAM when forgetting the stored passphrase never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const order: string[] = [];
+      const pending = closeAfterReset(
+        {
+          clearSharedFiles: async () => void order.push('files'),
+          clearSetupRecord: async () => void order.push('setup-record'),
+          clearStoredPassphrase: () => new Promise<void>(() => undefined),
+          deleteHostWebData: async () => void order.push('web-data'),
+          closeApp: () => order.push('close'),
+        },
+        1000,
+      );
+      await vi.advanceTimersByTimeAsync(999);
+      expect(order).not.toContain('close');
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(order).toEqual(['files', 'setup-record', 'web-data', 'close']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('still closes LOAM when every step fails', async () => {
     const close = vi.fn();
     const fail = () => Promise.reject(new Error('gone'));
@@ -449,6 +473,25 @@ describe('finishWipeKeyClear', () => {
       await vi.advanceTimersByTimeAsync(1);
       await expect(pending).resolves.toEqual({ ok: true });
       expect(order).toEqual(['shared-files', 'passphrase', 'key-clear']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('in either kind, clears the key once forgetting the stored passphrase has had its time, even if it never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const kind of ['live', 'resume'] as const) {
+        const { order, steps: s } = keyClearSteps({ ok: true });
+        s.clearStoredPassphrase = () => new Promise<void>(() => undefined);
+        const pending = finishWipeKeyClear(kind, s, 1500);
+        await vi.advanceTimersByTimeAsync(1499);
+        expect(order, kind).not.toContain('key-clear');
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(pending, kind).resolves.toEqual({ ok: true });
+        expect(order, kind).toContain('key-clear');
+        expect(order.includes('close'), kind).toBe(kind === 'live');
+      }
     } finally {
       vi.useRealTimers();
     }

@@ -42,7 +42,7 @@ describe("ApiError carries the status and server code (review 2026-09-25)", () =
       "fetch",
       vi.fn(
         async () =>
-          new Response(JSON.stringify({ error: "The host's storage is full or can't be written to", code: "storage_unavailable" }), {
+          new Response(JSON.stringify({ error: "The host's storage is full", code: "storage_unavailable" }), {
             status: 507,
           }),
       ),
