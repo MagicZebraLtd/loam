@@ -9,6 +9,7 @@ import {
   subscribeImageCacheCleared,
   encryptedFetch,
   encryptedImageUrl,
+  bindSessionForTests,
   ensureSession,
   fingerprint,
   getCachedHostPublicKey,
@@ -113,6 +114,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     );
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     const failure = await encryptedFetch("GET", "/api/mesh/identity").catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(UnsealedResponseError);
     expect((failure as UnsealedResponseError).status).toBe(200);
@@ -124,6 +126,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     vi.stubGlobal("fetch", tunnelNode(host, () => new Response(JSON.stringify({ error: "restarting" }), { status: 503 })));
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     await expect(encryptedFetch("POST", "/api/messages", { body: "hi" })).rejects.toThrow(/restarting/);
   });
 
@@ -134,6 +137,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     vi.stubGlobal("fetch", node);
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     await expect(encryptedFetch("POST", "/api/messages", { body: "hi" })).rejects.toBeInstanceOf(UnsealedResponseError);
     expect(node.mock.calls.filter(([url]) => url === "/api/transport/tunnel")).toHaveLength(1);
   });
@@ -145,6 +149,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     vi.stubGlobal("fetch", node);
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     const response = await encryptedFetch("GET", "/api/channels");
     expect(await response.json()).toEqual({ ok: true });
     expect(node.mock.calls.filter(([url]) => url === "/api/transport/handshake")).toHaveLength(2);
@@ -195,10 +200,12 @@ describe("a #k= link never silently replaces an existing pin (finding #3)", () =
     localStorage.setItem(PIN_KEY(), real.publicKey);
     vi.stubGlobal("fetch", handshakeOnly(real));
     await ensureSession("optional", real.publicKey);
+    bindSessionForTests();
     const original = getSession();
 
     window.location.hash = `#k=${posted.publicKey}`;
     await ensureSession("optional", real.publicKey); // a resync pass on this load
+    bindSessionForTests();
     expect(getSession()).toBe(original);
     expect(getPendingHostKeyChange()).toBeUndefined();
     expect(acceptPendingHostKey()).toBe(false);
@@ -282,6 +289,7 @@ describe("a #k= link never silently replaces an existing pin (finding #3)", () =
     localStorage.setItem(PIN_KEY(), old.publicKey);
     vi.stubGlobal("fetch", handshakeOnly(old));
     await ensureSession("optional", old.publicKey);
+    bindSessionForTests();
     expect(getSession()?.hostPublicKey).toBe(old.publicKey);
 
     // The node restarts with a new key: the next request's re-handshake contradicts the pin.
@@ -303,6 +311,7 @@ describe("a #k= link never silently replaces an existing pin (finding #3)", () =
     expect(getCachedHostPublicKey()).toBe(rotated.publicKey);
     vi.stubGlobal("fetch", handshakeOnly(rotated));
     await ensureSession("optional", rotated.publicKey);
+    bindSessionForTests();
     expect(getSession()?.hostPublicKey).toBe(rotated.publicKey);
   });
 
@@ -473,6 +482,7 @@ describe("the tunnelled-image URL cache never revokes a URL still on screen (fin
     const create = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/${(counter += 1)}`);
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
 
     retainImageUrl("/img/0"); // on screen
     const held = await encryptedImageUrl("/img/0");
@@ -503,6 +513,7 @@ describe("clearing the image cache while images are mounted (review 2026-09-25 #
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/${(counter += 1)}`);
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     return { revoke };
   }
 
@@ -556,6 +567,7 @@ describe("clearing the image cache while images are mounted (review 2026-09-25 #
       expect(fetch).not.toHaveBeenCalled();
 
       await ensureSession("optional", host.publicKey);
+      bindSessionForTests();
       await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/pinned"));
       expect(fetch.mock.calls.every(([url]) => !String(url).endsWith("/img/a"))).toBe(true);
     } finally {

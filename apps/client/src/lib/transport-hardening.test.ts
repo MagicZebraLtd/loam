@@ -6,6 +6,7 @@ import {
   clearCachedHostPublicKey,
   clearStoredIdentityToken,
   encryptedFetch,
+  bindSessionForTests,
   ensureSession,
   getCachedHostPublicKey,
   getHostKeyMismatch,
@@ -212,6 +213,7 @@ describe("a socket opened under a session never takes a plaintext frame", () => 
     );
 
     await ensureSession("optional", real.publicKey);
+    bindSessionForTests();
     expect(wsUrl("ws://x/ws")).toContain("enc=");
     const replaced = vi.fn();
     subscribeSessionReplaced(replaced);
