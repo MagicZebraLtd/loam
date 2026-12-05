@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app";
 import { captureAdminClaimCode, takeAdminClaimCode } from "./lib/admin-link";
 import { captureInviteCode } from "./lib/invite";
-import { clearDrafts, readDraft, saveDraft } from "./lib/drafts";
+import { clearDrafts, clearDraftsForChannel, readDraft, readSendAttempt, saveDraft, saveSendAttempt } from "./lib/drafts";
 import { CONFIRMED_USER_KEY } from "./lib/identity";
 import { linkCodePresentAtStartup } from "./lib/link-code-fragment";
 import { destroyDatabase, getAllRecords, putRecord, putRecords, resetLocalStoreForTests } from "./lib/local-store";
@@ -2018,5 +2018,28 @@ describe("out of range and back", () => {
     LiveWebSocket.sockets.at(-1)!.deliver({ type: "wipe" });
     await settle();
     expect(readDraft("channel:general")).toBe("");
+  });
+});
+
+describe("clearDraftsForChannel", () => {
+  afterEach(clearDrafts);
+
+  it("forgets the channel's draft and send attempt and those of its threads, and keeps everything else", () => {
+    const attempt = (content: string) => ({ content, clientMessageId: "a".repeat(22) });
+    for (const key of ["channel:secret", "thread:post.1", "thread:post.2", "channel:general", "thread:post.9", "dm:user.b"]) {
+      saveDraft(key, `typed in ${key}`);
+      saveSendAttempt(key, attempt(key));
+    }
+
+    clearDraftsForChannel("secret", ["post.1", "post.2"]);
+
+    for (const key of ["channel:secret", "thread:post.1", "thread:post.2"]) {
+      expect(readDraft(key)).toBe("");
+      expect(readSendAttempt(key)).toBeUndefined();
+    }
+    for (const key of ["channel:general", "thread:post.9", "dm:user.b"]) {
+      expect(readDraft(key)).toBe(`typed in ${key}`);
+      expect(readSendAttempt(key)).toEqual(attempt(key));
+    }
   });
 });
