@@ -51,8 +51,12 @@ Written for the release after 0.7.0 (27 November 2026) and kept for the ones aft
    the release jobs first, tag `vX.Y.Z-rc.1`: it is published as a pre-release, which is never Latest (so
    the marking step is skipped), and it uses up one `versionCode`, so the final needs a higher one.
 5. **Check the Release**: the APK and five installers, each with its `.sha256`, 12 files, and "Latest".
-   `spctl --assess` one of the DMGs. Paste the changelog section in as the Release notes, "Before you
-   update" first.
+   Check a Mac installer's signature on the app inside it, not on the disk image: electron-builder signs
+   and notarizes `LOAM.app`, so `spctl --assess` on the `.dmg` itself answers "rejected" for a good build.
+   Mount the image read-only and run `spctl --assess --type execute` and `xcrun stapler validate` on
+   `LOAM.app` (0.8.0: "accepted, source=Notarized Developer ID"). `gh attestation verify <file> --repo
+   MagicZebraLtd/loam` checks the provenance of the APK and the installers. Paste the changelog section in
+   as the Release notes, "Before you update" first.
 6. **`npm publish` from `cli/`.** npm has 0.6.0: 0.7.0 was never published there.
 7. **Play**: upload the bundle (`loam-host-aab`, a workflow artifact of the tag build). When it is live,
    change the Data safety form to the answers in docs/30 ("Encrypted in transit: Yes").
