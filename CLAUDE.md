@@ -96,7 +96,7 @@ which has a dedicated `typecheck` script (`pnpm --filter app typecheck`), `apps/
 records the formatting. CI (`.github/workflows/ci.yml`) runs `node
 scripts/check-versions.mjs` (every workspace `package.json`, `cli/package.json` and `app.json`
 `expo.version` must agree), `pnpm build`, `pnpm test`, the apps/app and server-test typechecks, `pnpm audit --prod
---audit-level=high` (seventeen advisories with no usable fix are listed in `pnpm-workspace.yaml` `auditConfig.ignoreGhsas`: three via Expo's CLI (picomatch's `GHSA-fc5q-39xc-vjpf` has no fixed release), one via expo-router, and thirteen against `tar` below 8, which the audit sees only under nodejs-mobile-gyp, a tool LOAM's Android build never runs (`nodejs-assets/BUILD_NATIVE_MODULES.txt` is `0`); root `package.json` holds `tar` at exactly 7.5.21, since 7.5.22 to 7.5.24 add four more),
+--audit-level=high` (twenty advisories with no usable fix are listed in `pnpm-workspace.yaml` `auditConfig.ignoreGhsas`: three via Expo's CLI (picomatch's `GHSA-fc5q-39xc-vjpf` has no fixed release), one via expo-router, and sixteen against `tar` below 8, which the audit sees only under nodejs-mobile-gyp, a tool LOAM's Android build never runs (`nodejs-assets/BUILD_NATIVE_MODULES.txt` is `0`); root `package.json` holds `tar` at exactly 7.5.21, since 7.5.22 to 7.5.24 add four more),
 then `pnpm smoke:cli` (packs + installs `loamnet` and drives the installed `loam`: port fallback, taken `--port`, `--encrypt` + reopen) on push/PR to
 `master` (a newer push to a PR cancels the older run). `build-apk.yml` (tag builds) pins every action to a commit SHA, runs `check-versions
 --release-tag vX.Y.Z[-rc.N|-beta.N]` (the tag's X.Y.Z == version, `versionCode` > every earlier release
