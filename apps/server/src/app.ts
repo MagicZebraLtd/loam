@@ -2964,7 +2964,22 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
   // closed after the answer. A `/ws` upgrade that the global hook refuses first (421 for a foreign Host, 503
   // while a wipe restart is pending) would otherwise keep its socket open for ever, since an upgrade socket
   // has none of the HTTP server's timeouts.
-  await server.register(fastifyWebsocket, { options: { maxPayload: WS_MAX_INBOUND_FRAME_BYTES } });
+  await server.register(fastifyWebsocket, {
+    options: { maxPayload: WS_MAX_INBOUND_FRAME_BYTES },
+    // A frame the `ws` parser refuses (over the size cap, bad UTF-8, a bad opcode) is its sender's doing, and
+    // anyone on the network can send one before anything checks who they are. The plugin's own handler logs
+    // each at error level with a stack, so one client could fill the error log (logcat, on the Android host).
+    // Those get one debug line with the parser's code. Anything else is ours and stays an error.
+    errorHandler: (error, socket, request) => {
+      const code = (error as { code?: unknown }).code;
+      if (typeof code === "string" && code.startsWith("WS_ERR_")) {
+        request.log.debug({ code }, "Dropped a websocket whose frame the parser refused");
+      } else {
+        request.log.error(error);
+      }
+      socket.terminate();
+    },
+  });
   await registerTransportHooks(ctx);
   await registerStaticFiles();
 

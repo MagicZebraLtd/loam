@@ -20,6 +20,10 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
   anything or to record that it had been asked: it said it could not be completed, and after a restart
   every message was served again. It now deletes the database files instead, which needs no free space,
   and finishes. Encrypted networks already did. (docs/02)
+- **A device on the network can no longer fill the node's error log.** An oversized or malformed socket
+  message closed that connection, as it should, but each one also wrote an error with a stack trace to the
+  node's log (logcat, on the Android host), before anything checked who sent it. Those are no longer logged
+  as errors.
 - **A full disk is no longer reported as a wrong key.** When the host's storage was full or read-only, or
   another program held the database file, LOAM could not open a database that was perfectly good, and said
   so as if the key were wrong: the Android app showed "couldn't be opened with the current key" beside a
