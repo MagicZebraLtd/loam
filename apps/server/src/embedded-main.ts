@@ -92,7 +92,7 @@ more; see `runBootAttempt`):
  *                                          launcher's probe normally catches this first). store-lifecycle.ts already
  *                                          reported the code; a second report would replace it with `boot_failed`
  *                                          and hide the "start without encryption" recovery.
- *  - `db_storage_unavailable`           — the database could not be opened because of the storage (a full or
+ *  - `db_storage_unavailable`:            the database could not be opened because of the storage (a full or
  *                                          read-only disk, a locked file). store-lifecycle.ts already reported
  *                                          the code; a second report would replace it with `boot_failed` and
  *                                          lose the text that tells the host to free some space.
