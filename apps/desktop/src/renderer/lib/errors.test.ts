@@ -19,6 +19,8 @@ describe("error copy", () => {
       expect(ERROR_COPY[code].newNetwork, code).toBe(true);
     }
     expect(ERROR_COPY.port_in_use.newNetwork).toBe(false);
+    // A full disk leaves the data intact: Try again only, never an offer to erase it.
+    expect(ERROR_COPY.storage_unavailable).toMatchObject({ newNetwork: false, download: false });
     expect(ERROR_COPY.client_missing.download).toBe(true);
   });
 

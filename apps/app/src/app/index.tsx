@@ -58,7 +58,13 @@ import {
   type StartFreshIntent,
 } from '@/lib/db-encryption';
 import { confirmStartUnencrypted, retryKeyResolution, switchEncryptionOffAndRetry } from '@/lib/driver-missing-recovery';
-import { bootErrorKey, bootNoticeKey, parseLockedReason, type LockedReason } from '@/lib/boot-messages';
+import {
+  bootErrorKey,
+  bootErrorOffersPlainRetry,
+  bootNoticeKey,
+  parseLockedReason,
+  type LockedReason,
+} from '@/lib/boot-messages';
 import {
   acceptsWebViewMessage,
   hostInjectionScript,
@@ -443,6 +449,8 @@ function HostScreen() {
   // early return) so the effect that depends on it obeys the Rules of Hooks.
   const dbLocked = status === 'error' && errorCode === DB_LOCKED_CODE;
   const portInUse = status === 'error' && errorCode === PORT_IN_USE_CODE;
+  // Port taken, or storage full or read-only: nothing to recover on disk, so the screen offers only Retry.
+  const plainRetry = status === 'error' && bootErrorOffersPlainRetry(errorCode);
   // Same hook-ordering reasoning: the unreadable-DB recovery (below the ready-return) also wants to know
   // whether the mode is `passphrase`, to offer a "mistyped it? enter it again" path (the passphrase is
   // asked for at EVERY start, so a typo lands here).
@@ -634,14 +642,16 @@ function HostScreen() {
           // `'boot_timeout'`), must not clobber an ACTIVE recovery state: `db_encryption_unreadable`
           // (preserve-and-start-fresh), `db_encryption_plaintext_unconverted` (delete/switch-off),
           // `db_encryption_driver_missing` (retry/start unencrypted) or `db_encryption_locked`
-          // (passphrase/retry unlock). Overwriting `errorCode` would turn the code-keyed flag (e.g.
+          // (passphrase/retry unlock), or `db_storage_unavailable` (the storage text and its Retry).
+          // Overwriting `errorCode` would turn the code-keyed flag (e.g.
           // `dbUnreadable`/`dbLocked`) false and silently hide the still-live recovery controls until the
           // operator force-quit and reopened the app.
           if (
             (current === DB_UNREADABLE_CODE ||
               current === DB_ENCRYPTION_PLAINTEXT_UNCONVERTED_CODE ||
               current === DB_ENCRYPTION_DRIVER_MISSING_CODE ||
-              current === DB_LOCKED_CODE) &&
+              current === DB_LOCKED_CODE ||
+              current === 'db_storage_unavailable') &&
             (payload.code === undefined || payload.code === 'boot_timeout')
           ) {
             return current;
@@ -1835,10 +1845,10 @@ function HostScreen() {
                       <ThemedText type="link">{t('common.retry')}</ThemedText>
                     </ThemedView>
                   </Pressable>
-                ) : portInUse ? (
+                ) : plainRetry ? (
                   // The runtime stayed alive and released everything it had opened: Retry boots again
                   // in-process through the same key-resolution path as the unlock retry. The button's own
-                  // label shows the attempt; a port still taken just brings this screen back.
+                  // label shows the attempt; a port still taken or a disk still full brings this screen back.
                   <Pressable onPress={() => void handleRetryUnlock()} disabled={unlockBusy} accessibilityRole="button">
                     <ThemedView type="backgroundElement" style={styles.retry}>
                       <ThemedText type="link">{unlockBusy ? t('boot.retrying') : t('common.retry')}</ThemedText>

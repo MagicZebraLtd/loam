@@ -4,6 +4,17 @@ All notable changes to LOAM are recorded here. LOAM is a local-first, off-grid m
 `README.md` and `MISSION.md`). Format loosely follows [Keep a Changelog](https://keepachangelog.com);
 the project is pre-1.0, so the surface can still change. Dates are UTC.
 
+## [Unreleased]
+
+### Fixed
+- **A full disk is no longer reported as a wrong key.** When the host's storage was full or read-only, or
+  another program held the database file, LOAM could not open a database that was perfectly good, and said
+  so as if the key were wrong: the Android app showed "couldn't be opened with the current key" beside a
+  button that sets the database aside and starts a new network, the desktop app asked for the passphrase
+  again however often the right one was typed, and `loam` said to check the passphrase. Each now says the
+  disk may be full and that nothing was deleted, and offers to try again. Free some space and the network
+  opens as it was. A start-fresh confirmation is never acted on for this failure. (docs/01)
+
 ## [0.8.0] - 2026-12-01
 
 A security and privacy release: the fixes from November's security reviews, external and internal, and from a
