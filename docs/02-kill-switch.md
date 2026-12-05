@@ -88,7 +88,7 @@
 > as the encrypted branches do, on a file it can't prove gone. With a journal on disk nothing changes: the
 > node stays locked and the next boot finishes the wipe. The encrypted branches delete files first and
 > were not affected. Run on a full disk image, both ways. While the disk is full every write is refused
-> (a post, an edit, a delete and a new joiner all get a 500 and change nothing), and `store.transaction`
+> (a post, an edit, a delete and a new joiner all get a 507 `storage_unavailable` and change nothing), and `store.transaction`
 > no longer hides the cause behind "cannot rollback - no transaction is active".
 >
 > Requests during a reset. Every branch runs the in-memory lockdown (`lockDownInMemory`) first, before its

@@ -20,6 +20,7 @@ import {
   mayFallBackToPlaintext,
   reestablishSession,
   resetTransportStateForTests,
+  subscribeImageTransportChanged,
   resumeIdentity,
   SessionMissingError,
   setMintSuppressed,
@@ -698,6 +699,25 @@ describe("a reconnect whose handshake lands but whose resume does not", () => {
 
     // Only the request made while the member was bound ever went out.
     expect(node.ranAs).toEqual([{ path: "/api/dms/user.friend", as: "user.member" }]);
+  });
+
+  it("tells mounted images to try again once the session is bound, since a fetch before that was refused", async () => {
+    const host = createTransportIdentity();
+    const node = fakeOptionalNode(host);
+    vi.stubGlobal("fetch", node.fetch);
+    window.location.hash = `#k=${host.publicKey}`;
+    await ensureSession("optional", host.publicKey);
+    const told = vi.fn();
+    const unsubscribe = subscribeImageTransportChanged(told);
+    try {
+      await resumeIdentity();
+      expect(told).toHaveBeenCalledTimes(1);
+      // A second resume on the same bound session changes nothing, so it tells nobody.
+      await resumeIdentity();
+      expect(told).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("answers a request made during the resume as the member once the resume lands", async () => {

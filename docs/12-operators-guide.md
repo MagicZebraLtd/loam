@@ -135,7 +135,7 @@ settings it had as saved settings, so from then on those win over the file too.
 
 **A network that keeps nothing between starts** (a "Private and short-lived" network in the apps, `loam
 --encrypt` with an empty passphrase) has a new database at every start, and saved settings are stored in
-the database. Until 0.8.0 that meant every setting saved from the admin page or the Settings screen came
+the database. Up to and including 0.8.0 that meant every setting saved from the admin page or the Settings screen came
 back as the file's value, or the default, at the next start, with nothing to say so: joining open again,
 the Emergency Reset off and its panic link dead, the retention time gone. On such a network each save is
 now also written into `config.json` (the whole configuration, replacing the file), so the next start runs

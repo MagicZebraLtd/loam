@@ -1190,7 +1190,14 @@ async function resumeAttempt(
   if (typeof result.token === "string" && stillActive) {
     storeIdentityToken(result.token, active.hostPublicKey);
   }
+  const newlyBound = !active.bound;
   active.bound = true;
+  // An image asked for between the handshake and this resume was refused (no request runs on an unbound
+  // session), and a mounted image only tries again when told the transport changed. A slow resume at the edge
+  // of range would otherwise leave every avatar and picture on screen blank until it remounted.
+  if (newlyBound && stillActive) {
+    notifyImageTransportChanged();
+  }
   return { currentUser: result.currentUser };
 }
 
