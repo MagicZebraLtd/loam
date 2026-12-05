@@ -570,6 +570,7 @@ export const en = {
   "error.assistant_busy": "The assistant is busy; try again shortly",
   "error.assistant_destination_changed": "The assistant now answers from somewhere else. Check where, then send again.",
   "error.internal_error": "Something went wrong on this LOAM node",
+  "error.storage_unavailable": "The host's device is out of storage, so nothing can be saved right now. Tell the host.",
   "error.channel_posting_disabled": "Channel posting is disabled on this LOAM node",
   "error.channel_create_disabled": "Creating channels is disabled on this LOAM node",
   "error.confirmation_required": "Confirmation required: send { \"confirm\": \"wipe\" }",

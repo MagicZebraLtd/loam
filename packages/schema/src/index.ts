@@ -1724,6 +1724,7 @@ export const SERVER_ERROR_CODES = [
   "llm_unencrypted_not_allowed",
   "invalid_llm_models_request",
   "internal_error",
+  "storage_unavailable",
   "dm_unavailable",
   "dm_blocked_by_you",
   "block_not_allowed",

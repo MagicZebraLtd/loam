@@ -503,6 +503,7 @@ export const uk: Translation = {
   "error.assistant_busy": "Асистент зайнятий; спробуйте ще раз за мить",
   "error.assistant_destination_changed": "Асистент тепер відповідає з іншого місця. Перевірте звідки, а потім надішліть знову.",
   "error.internal_error": "На цьому вузлі LOAM щось пішло не так",
+  "error.storage_unavailable": "На пристрої хоста закінчилося місце, тому зараз нічого не вдається зберегти. Повідомте хоста.",
   "error.channel_posting_disabled": "Публікація в каналах вимкнена на цьому вузлі LOAM",
   "error.channel_create_disabled": "Створення каналів вимкнено на цьому вузлі LOAM",
   "error.confirmation_required": "Потрібне підтвердження: надішліть { \"confirm\": \"wipe\" }",

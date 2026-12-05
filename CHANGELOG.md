@@ -24,6 +24,9 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
   message closed that connection, as it should, but each one also wrote an error with a stack trace to the
   node's log (logcat, on the Android host), before anything checked who sent it. Those are no longer logged
   as errors.
+- **Members are told when the host's device is out of storage.** While the host's disk was full, every
+  post, edit and delete failed with a generic error and nothing said why. The app now says the host's
+  device is out of storage and to tell the host. Nothing is half-saved in that state.
 - **A full disk is no longer reported as a wrong key.** When the host's storage was full or read-only, or
   another program held the database file, LOAM could not open a database that was perfectly good, and said
   so as if the key were wrong: the Android app showed "couldn't be opened with the current key" beside a
