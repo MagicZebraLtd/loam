@@ -441,27 +441,64 @@ export function createKillSwitch(ctx: AppContext) {
           );
         }
         const storedConfig = ctx.store.getConfigValue("config");
-        ctx.store.wipeAll();
-        // wipeAll keeps the `config` row, which still has sync on: store the pause (pauseSyncForReset) in the
-        // same file before the checkpoint below makes both durable. Only `sync.enabled` is written, into
-        // whatever the row holds. A node that never saved its settings has no row and reads config.json at
-        // every start; storing the whole running config there would make every later edit to that file a
-        // no-op (the row wins), so it gets the pause alone, and a second reset leaves that small row small.
-        if (syncPauseUnstored) {
-          ctx.store.setConfigValue("config", configRowWithSyncOff(storedConfig));
+        // The row to keep: only `sync.enabled` is written, into whatever the row holds. A node that never saved
+        // its settings has no row and reads config.json at every start; storing the whole running config there
+        // would make every later edit to that file a no-op (the row wins), so it gets the pause alone, and a
+        // second reset leaves that small row small.
+        const configRowToKeep = syncPauseUnstored ? configRowWithSyncOff(storedConfig) : storedConfig;
+        try {
+          ctx.store.wipeAll();
+          // wipeAll keeps the `config` row, which still has sync on: store the pause (pauseSyncForReset) in the
+          // same file before the checkpoint below makes both durable.
+          if (syncPauseUnstored) {
+            ctx.store.setConfigValue("config", configRowWithSyncOff(storedConfig));
+            syncPauseUnstored = false;
+          }
+          // `secure_delete` zeroed what wipeAll just deleted, but pages an older build freed without it (rows
+          // deleted before this node was upgraded) still hold their content until reused. VACUUM rewrites the
+          // file from the live rows alone, so none of those pages survive the checkpoint below either.
+          ctx.store.vacuum();
+          // Make the deletion durable before anything can clear the journal. The store runs WAL with
+          // `synchronous = NORMAL`, so `wipeAll()` committed into the write-ahead log without an fsync, while
+          // `clearWipePhase()` below removes the journal durably: a power cut in between could roll the deletion
+          // back after its only recovery record was gone, and the next boot would serve the old rows from
+          // `loam.db`. The checkpoint folds the WAL into `loam.db` and syncs it; one that comes back busy or
+          // partial throws, and the guard below then reports an incomplete wipe with the journal still on disk.
+          ctx.store.checkpoint();
+        } catch (logicalWipeError) {
+          // With the journal on disk the next boot finishes this wipe before it serves, as the guard below says.
+          if (journaled) {
+            throw logicalWipeError;
+          }
+          // No journal and no logical wipe: a FULL DISK does both, since deleting rows needs room in the
+          // write-ahead log and the journal needs room for its file. A restart would serve every message again,
+          // and a second reset would fail the same way, so on a full disk the reset could never work. Delete the
+          // database files instead, which needs no room and gives some back. It is the wipe the boot-time resume
+          // runs from a journal, and the one the encrypted branches run: fail closed on any file that can't be
+          // proven gone, then a fresh database with the config row put back.
+          ctx.server.log.error(
+            logicalWipeError,
+            "Kill switch (plaintext): the logical wipe failed with no wipe journal on disk; deleting the database files instead",
+          );
+          try {
+            ctx.store.close();
+          } catch (closeError) {
+            ctx.server.log.warn(closeError, "Kill switch (plaintext): closing the store before deleting its files failed");
+          }
+          const deletion = ctx.lifecycle.deleteAndVerifyDbArtifacts();
+          if (!deletion.ok) {
+            const remaining = [...deletion.survivors, ...deletion.errors].join(", ");
+            return lockDownAndReportIncomplete(
+              `KILL SWITCH NOTICE: the logical wipe failed and the database files could not be deleted and VERIFIED ` +
+                `gone (${remaining}). ${restartAdvice()}`,
+            );
+          }
+          ctx.store = ctx.lifecycle.openLoamStore();
+          if (configRowToKeep !== undefined) {
+            ctx.store.setConfigValue("config", configRowToKeep);
+          }
           syncPauseUnstored = false;
         }
-        // `secure_delete` zeroed what wipeAll just deleted, but pages an older build freed without it (rows
-        // deleted before this node was upgraded) still hold their content until reused. VACUUM rewrites the
-        // file from the live rows alone, so none of those pages survive the checkpoint below either.
-        ctx.store.vacuum();
-        // Make the deletion durable before anything can clear the journal. The store runs WAL with
-        // `synchronous = NORMAL`, so `wipeAll()` committed into the write-ahead log without an fsync, while
-        // `clearWipePhase()` below removes the journal durably: a power cut in between could roll the deletion
-        // back after its only recovery record was gone, and the next boot would serve the old rows from
-        // `loam.db`. The checkpoint folds the WAL into `loam.db` and syncs it; one that comes back busy or
-        // partial throws, and the guard below then reports an incomplete wipe with the journal still on disk.
-        ctx.store.checkpoint();
         // wipeAll keeps the live plaintext DB open (and its config), but stale
         // migration/recovery artifacts from a PRIOR encrypted era — the legacy-key `.premigration` snapshot
         // (still-readable ciphertext!), its sidecars, a leftover `-journal`, and `*.unreadable-<ts>`

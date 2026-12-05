@@ -80,6 +80,17 @@
 > cleared could roll the deletion back with nothing left to finish it. A checkpoint that comes back busy or
 > partial counts as a failed wipe, so the node stays locked with its journal on disk.
 >
+> **A full disk.** Deleting rows needs room in the write-ahead log and the journal needs room for its file,
+> so on a full disk an unencrypted node could do neither: the reset answered `wipe_unrecorded`, a restart
+> served every message again, and a second reset failed the same way. When the logical wipe throws and no
+> journal is on disk, the reset now deletes the database files instead (`deleteAndVerifyDbArtifacts`), which
+> needs no room and gives some back, opens a fresh database and puts the settings row back. It fails closed,
+> as the encrypted branches do, on a file it can't prove gone. With a journal on disk nothing changes: the
+> node stays locked and the next boot finishes the wipe. The encrypted branches delete files first and
+> were not affected. Run on a full disk image, both ways. While the disk is full every write is refused
+> (a post, an edit, a delete and a new joiner all get a 500 and change nothing), and `store.transaction`
+> no longer hides the cause behind "cannot rollback - no transaction is active".
+>
 > Requests during a reset. Every branch runs the in-memory lockdown (`lockDownInMemory`) first, before its
 > first durable write or await: the 503 gate goes up, the users, channels and messages mirrors, sessions,
 > identity tokens, transport sessions, peer state and mesh state are emptied, `wipe` is broadcast, and the

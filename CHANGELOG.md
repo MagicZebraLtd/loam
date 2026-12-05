@@ -15,6 +15,11 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
   an unknown person to everyone's People list for a day. The app now waits until it is recognised again,
   and the node no longer creates a person for such a request. Networks hosted from the Android app
   refused those requests already. (docs/20)
+- **Emergency Reset works when the disk is full.** On a network that isn't encrypted on disk (the default
+  for `loam` and a Raspberry Pi, and "Off" in the apps), a full disk left the reset unable to delete
+  anything or to record that it had been asked: it said it could not be completed, and after a restart
+  every message was served again. It now deletes the database files instead, which needs no free space,
+  and finishes. Encrypted networks already did. (docs/02)
 - **A full disk is no longer reported as a wrong key.** When the host's storage was full or read-only, or
   another program held the database file, LOAM could not open a database that was perfectly good, and said
   so as if the key were wrong: the Android app showed "couldn't be opened with the current key" beside a

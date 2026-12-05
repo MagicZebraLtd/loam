@@ -330,7 +330,7 @@ still drive everything through `buildApp()` + `inject`, so the split is invisibl
   wipe depends on encryption: **encrypted** (`LOAM_DB_KEY` set) → close store, delete DB files, and
   (ephemeral mode) rotate to a fresh key — a cryptographic wipe that makes flash remnants
   unreadable; the store is reopened so `app.store` is a **getter**, not a snapshot. **Unencrypted** →
-  `store.wipeAll()` + `VACUUM` + checkpoint (only `sync.enabled` is written into the `config` row, `configRowWithSyncOff`, and only when the reset turned sync off: a node set up by `config.json` alone gets just `{sync:{enabled:false}}`, so the file is still read afterwards) (plaintext stores run `PRAGMA secure_delete`, so the file keeps
+  `store.wipeAll()` + `VACUUM` + checkpoint; when that throws with no wipe journal on disk (a full disk allows neither), the branch deletes the database files instead, fail-closed, opens a fresh store and puts the config row back, since a restart would otherwise serve everything again (only `sync.enabled` is written into the `config` row, `configRowWithSyncOff`, and only when the reset turned sync off: a node set up by `config.json` alone gets just `{sync:{enabled:false}}`, so the file is still read afterwards) (plaintext stores run `PRAGMA secure_delete`, so the file keeps
   no deleted text, but it is **not** secure erasure on flash — docs/02). Every branch also sweeps
   `.loam-recovery-*` snapshots (a start-fresh's moved-aside DB + media): fail-closed in the encrypted
   branches, best-effort (warns on a survivor) in the plaintext one. A client that was offline during the

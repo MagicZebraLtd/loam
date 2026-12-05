@@ -1416,7 +1416,13 @@ function buildStore(db: SqliteConnection, pragma?: (source: string) => unknown):
         db.exec("COMMIT");
         return result;
       } catch (error) {
-        db.exec("ROLLBACK");
+        // SQLite has already rolled the transaction back for some failures (a full disk is one), and ROLLBACK
+        // then throws "no transaction is active". That must not replace the error that says what went wrong.
+        try {
+          db.exec("ROLLBACK");
+        } catch {
+          // Nothing left to roll back.
+        }
         throw error;
       }
     },
