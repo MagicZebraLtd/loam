@@ -346,7 +346,11 @@ describe("websocket frame cap and typing audience", () => {
   }
 
   it("closes a WebSocket that sends a frame over the 16 KiB inbound cap (1009) and keeps a small one open", async () => {
-    const app = await makeApp();
+    // The log is captured: an oversized frame is the sender's doing and must not write an error line with a
+    // stack for each one, or anyone on the network could fill the error log.
+    const logged: { level: number; msg?: string }[] = [];
+    const logStream = { write: (line: string) => void logged.push(JSON.parse(line) as { level: number; msg?: string }) };
+    const app = await makeApp(undefined, { logger: true, logStream });
     const user = await newSession(app);
     const baseUrl = await app.server.listen({ port: 0, host: "127.0.0.1" });
 
@@ -358,6 +362,8 @@ describe("websocket frame cap and typing audience", () => {
     const big = await connect(baseUrl, user.cookie);
     big.socket.send("x".repeat(32 * 1024));
     expect(await big.closed).toBe(1009);
+    // The parser's refusal reaches the handler before the close frame goes out, so it has been logged by now.
+    expect(logged.filter((line) => line.level >= 40)).toEqual([]);
   });
 
   it("does not broadcast a typing signal from a member the channel's posting policy excludes", async () => {

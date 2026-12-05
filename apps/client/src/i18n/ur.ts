@@ -493,6 +493,7 @@ export const ur: Translation = {
   "error.assistant_busy": "اسسٹنٹ مصروف ہے؛ تھوڑی دیر بعد دوبارہ کوشش کریں",
   "error.assistant_destination_changed": "اسسٹنٹ اب کسی اور جگہ سے جواب دیتا ہے۔ دیکھیں کہاں سے، پھر دوبارہ بھیجیں۔",
   "error.internal_error": "اس LOAM نوڈ پر کچھ غلط ہو گیا",
+  "error.storage_unavailable": "میزبان کے آلے میں جگہ ختم ہو گئی ہے، اس لیے ابھی کچھ بھی محفوظ نہیں ہو سکتا۔ میزبان کو بتائیں۔",
   "error.channel_posting_disabled": "اِس LOAM نوڈ پر چینلز میں پوسٹ کرنا غیر فعال ہے",
   "error.channel_create_disabled": "اِس LOAM نوڈ پر چینل بنانا غیر فعال ہے",
   "error.confirmation_required": "تصدیق درکار ہے: { \"confirm\": \"wipe\" } بھیجیں",

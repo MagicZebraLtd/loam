@@ -51,8 +51,12 @@ Written for the release after 0.7.0 (27 November 2026) and kept for the ones aft
    the release jobs first, tag `vX.Y.Z-rc.1`: it is published as a pre-release, which is never Latest (so
    the marking step is skipped), and it uses up one `versionCode`, so the final needs a higher one.
 5. **Check the Release**: the APK and five installers, each with its `.sha256`, 12 files, and "Latest".
-   `spctl --assess` one of the DMGs. Paste the changelog section in as the Release notes, "Before you
-   update" first.
+   Check a Mac installer's signature on the app inside it, not on the disk image: electron-builder signs
+   and notarizes `LOAM.app`, so `spctl --assess` on the `.dmg` itself answers "rejected" for a good build.
+   Mount the image read-only and run `spctl --assess --type execute` and `xcrun stapler validate` on
+   `LOAM.app` (0.8.0: "accepted, source=Notarized Developer ID"). `gh attestation verify <file> --repo
+   MagicZebraLtd/loam` checks the provenance of the APK and the installers. Paste the changelog section in
+   as the Release notes, "Before you update" first.
 6. **`npm publish` from `cli/`.** npm has 0.6.0: 0.7.0 was never published there.
 7. **Play**: upload the bundle (`loam-host-aab`, a workflow artifact of the tag build). When it is live,
    change the Data safety form to the answers in docs/30 ("Encrypted in transit: Yes").
@@ -186,6 +190,8 @@ An auto-updater is deliberately not on this list: the app never checks by itself
 |---|------|-----|------|
 | C1 | ~~**Channel metadata doesn't re-sync after first import**~~ (shipped with per-peer provenance, see "Shipped since" below) — a rename/archive on A never reaches B. A first attempt (newer-wins merge keyed on a new `ChannelSchema.updatedAt` + archived-in-digest) was built and then **reverted** after sub-agent review: channel ids are human SLUGS, so two nodes' independently-created same-named channels — notably the default `general`/`announcements` (fixed ids + fixed `createdAt` on every node) — collide, and newer-wins let one node's admin edit clobber a peer's *distinct* channel (archive then blocks message import there); peer `updatedAt` was also unbounded, so an off-grid clock-drifted peer wins uncorrectably. Correct fix = per-channel **provenance** (only update channels actually imported from that peer, never local/default ones) + **clamp** peer timestamps to now. Multi-node-sync only. | 11 | M |
 | C2 | **Sync deletes/moderation don't propagate** (tombstones only stop local re-import) — by-design v1, real limit for a moderated mesh | 11,12 | M |
+| C4 | **Android: a new network cut off between its mode write and its stored operation.** `prepareNewNetwork` (`apps/app/src/lib/new-network.ts`) writes the new encryption mode and the launcher's hint before it stores the new-network operation. If Android kills the app between those (a few file and SecureStore calls), or in a rollback after the operation is removed and before the mode is put back, the next launch offers Continue for the OLD network under the NEW mode: under "Private and short-lived" the launcher deletes the old database and boots the old name and settings on an empty network; under another mode the host lands on the unreadable or plaintext screen. The host had held to erase that network, so nothing they wanted is lost, but the settings are the old ones. Found by review on 2026-12-05 with a test that shows it; not fixed then, because the fix reorders the most delicate writes in the app and none of it can run on a phone here. Fix: put the target mode in the `loam.newNetwork` record, store that before the mode item changes, have `restorePendingNewNetwork` write the mode and hint from it, and in a rollback put the mode back before removing the record. | 04 | S |
+| C5 | **A browser tab left open from 0.8.0 keeps two old behaviours until it is reloaded**: a reaction retried after a lost answer flips, and a reconnect whose resume failed sends requests the node now refuses with 401 (it used to answer them as a stranger). Both end at the next reload. | 08,20 | - |
 
 *(Resolved & excluded: QR-ECC ceiling, foreground wake-lock timeout, SW network-first, setupCode-PATCH, unbounded maps, **C3 attachment-retry — BUILT: `addMissingAttachment` + `retryMissingAttachments` with backoff/max-age/starvation-fair per-pass cap, wired to the reaper timer, tested in `db.test.ts`**.)*
 

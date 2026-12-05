@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { BOOT_ERROR_CODES, bootErrorKey, bootNoticeKey, parseLockedReason } from './boot-messages';
+import { BOOT_ERROR_CODES, bootErrorKey, bootErrorOffersPlainRetry, bootNoticeKey, parseLockedReason } from './boot-messages';
 import { en } from './i18n/en';
 
 const APP_ROOT = join(__dirname, '..', '..');
@@ -52,6 +52,40 @@ describe('bootErrorKey', () => {
     for (const code of reported) {
       expect(handled, code).toContain(code);
     }
+  });
+});
+
+describe('a database the full or read-only storage keeps closed (db_storage_unavailable)', () => {
+  const code = 'db_storage_unavailable';
+
+  it('says the storage may be full, not that the key is wrong', () => {
+    expect(bootErrorKey(code)).toBe('boot.storageBody');
+    expect(en['boot.storageBody']).toMatch(/storage may be full/);
+  });
+
+  it('offers a plain Retry (db-encryption.test.ts checks it gets no key recovery)', () => {
+    expect(bootErrorOffersPlainRetry(code)).toBe(true);
+  });
+
+  it('keeps the plain Retry for a taken port and nothing else', () => {
+    expect(bootErrorOffersPlainRetry('port_in_use')).toBe(true);
+    for (const other of ['db_encryption_unreadable', 'db_encryption_locked', 'boot_failed', 'boot_timeout', undefined]) {
+      expect(bootErrorOffersPlainRetry(other), String(other)).toBe(false);
+    }
+  });
+
+  it('is the code the screen keys its Retry on, and the start-fresh buttons stay in the recovery blocks', () => {
+    const index = readFileSync(join(APP_ROOT, 'src/app/index.tsx'), 'utf8');
+    expect(index).toMatch(/const plainRetry = status === 'error' && bootErrorOffersPlainRetry\(errorCode\);/);
+    expect(index).toMatch(/\) : plainRetry \? \(/);
+    // Every start-fresh button sits inside the unreadable or plaintext-unconverted block, never on the
+    // generic error screen this code gets.
+    const starts = [...index.matchAll(/onPress=\{\(\) => void handleStartFresh\(\)\}/g)].map((match) => match.index ?? 0);
+    expect(starts.length).toBe(2);
+    // The recovery blocks open as `{dbUnreadable ? (`, `{dbLocked ? (` and so on.
+    const openers = [...index.matchAll(/\{(db[A-Za-z]+) \? \(/g)].map((match) => ({ at: match.index ?? 0, name: match[1] }));
+    const blockOf = (offset: number) => openers.filter((opener) => opener.at < offset).at(-1)?.name;
+    expect(starts.map(blockOf)).toEqual(['dbUnreadable', 'dbPlaintextUnconverted']);
   });
 });
 

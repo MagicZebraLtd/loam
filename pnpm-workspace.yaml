@@ -82,3 +82,14 @@ auditConfig:
     - GHSA-ffhw-4r4q-5cwv
     - GHSA-7c32-79xj-j3jp
     - GHSA-ph3c-p786-j4rp
+    # Three more of the same kind against tar below 8.0.0, published on 2026-12-02 and 2026-12-05: memory used
+    # up while unpacking an archive written for the purpose. Same fix (tar 8). `pnpm audit --prod`, which is
+    # what CI runs, reports the one path above, and the reason given there covers only that path. tar 7.5.21 is
+    # also what the build-only tools resolve (electron-builder's app-builder-lib, node-gyp, cacache); those are
+    # devDependencies outside this audit, and what they unpack on the build machine is what they download
+    # themselves (Electron and Node release archives, packaging tools, npm tarballs), not anything a LOAM user
+    # or a device on a LOAM network can supply. Whether each of those downloads is checked is not analysed
+    # here: the entries are accepted for the Android path, and the desktop build path gets no claim.
+    - GHSA-xm6h-2993-3ch9
+    - GHSA-9hmx-4f52-v64x
+    - GHSA-9239-v992-p74f

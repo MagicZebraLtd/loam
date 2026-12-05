@@ -195,6 +195,11 @@ export function registerMessageRoutes(ctx: AppContext): void {
       return reply.code(result.forbidden ? 403 : 400).send(errorBody(result.error));
     }
 
+    // A reaction already the way its sender asked for it (`on`): nothing was stored, so nothing is broadcast.
+    if (result.unchanged) {
+      return reply.code(200).send(result.message ? { message: result.message } : { unchanged: true });
+    }
+
     if (result.deletedMessageId && result.deletedMessage) {
       ctx.broadcast({
         type: "messageDeleted",

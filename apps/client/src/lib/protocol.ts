@@ -54,6 +54,8 @@ export type RouteState =
 export type MessageResponse = {
   message?: Message;
   deletedMessageId?: string;
+  /** A reaction was already the way this request asked for it (`on`), so the node changed nothing. */
+  unchanged?: boolean;
 };
 
 export type SocketEvent =
@@ -414,14 +416,15 @@ export function parseConfigResponse(payload: unknown): ConfigResponse | undefine
  * Validates a `POST /api/messages` response body into a `MessageResponse`.
  *
  * @param payload - The parsed JSON response
- * @returns `{ message }` and/or `{ deletedMessageId }` when valid, or `undefined` for an unrecognised/invalid shape
+ * @returns `{ message }` and/or `{ deletedMessageId }`, or `{ unchanged: true }` for a reaction that was already
+ *   as asked, when valid; `undefined` for an unrecognised/invalid shape
  */
 export function parseMessageResponse(payload: unknown): MessageResponse | undefined {
   if (!payload || typeof payload !== "object") {
     return undefined;
   }
 
-  const candidate = payload as { message?: unknown; deletedMessageId?: unknown };
+  const candidate = payload as { message?: unknown; deletedMessageId?: unknown; unchanged?: unknown };
   const result: MessageResponse = {};
 
   if (candidate.message !== undefined) {
@@ -442,5 +445,9 @@ export function parseMessageResponse(payload: unknown): MessageResponse | undefi
     result.deletedMessageId = candidate.deletedMessageId;
   }
 
-  return result.message || result.deletedMessageId ? result : undefined;
+  if (candidate.unchanged === true) {
+    result.unchanged = true;
+  }
+
+  return result.message || result.deletedMessageId || result.unchanged ? result : undefined;
 }
