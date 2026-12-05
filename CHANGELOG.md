@@ -14,6 +14,13 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
   save is now also written to the node's `config.json`. A sync token or a chat service key entered in the
   admin page is not written to that plain file, so sync and that service are off after a restart and need
   setting up again. The same applies to `loam --encrypt` with an empty passphrase. (docs/12)
+- **Android: an Emergency Reset and a new network forget a passphrase saved for the next start.** Encryption
+  settings can keep the passphrase so the next start doesn't ask. That copy stayed on the phone after an
+  Emergency Reset, and the next passphrase network was then created under it without the host being asked.
+  It is now removed by a reset and by every new network.
+- **Android: after a start-up problem, a new network's passphrase is always asked for twice.** In a few
+  failure cases the app asked for a new network's passphrase only once, so a typing mistake could lock the
+  host out of it at the next start.
 - **A change to the on-device assistant in the admin page no longer undoes the phone's model choice.** If
   the host had switched model, or switched the model off, since LOAM started, saving any on-device field in
   the admin page wrote the earlier choice back for the next start. Only the fields that were changed are

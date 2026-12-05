@@ -3,6 +3,7 @@
 // screen (components/emergency-reset.tsx) closes through `closeLoamAfterReset`; the device-key clear
 // (`attemptWipeKeyClear` in src/app/index.tsx) goes through `clearWipeKeyAfterReset`.
 import { closeApp, deleteAllWebData } from '../../modules/loam-hotspot';
+import { clearStoredPassphrase } from './db-encryption';
 import { closeAfterReset, finishWipeKeyClear, type WipeKeyClearKind } from './emergency-reset';
 import { clearSetupRecord } from './new-network';
 import { clearSharedFiles } from './save-file';
@@ -19,6 +20,7 @@ export function closeLoamAfterReset(): Promise<void> {
     {
       clearSharedFiles,
       clearSetupRecord,
+      clearStoredPassphrase,
       deleteHostWebData: deleteAllWebData,
       closeApp,
     },
@@ -38,6 +40,7 @@ export function clearWipeKeyAfterReset(
     kind,
     {
       clearSetupRecord,
+      clearStoredPassphrase,
       clearSharedFiles,
       deleteHostWebData: deleteAllWebData,
       clearKeyAndAck,

@@ -49,6 +49,12 @@ export type ResetCloseSteps = {
   clearSharedFiles: () => Promise<void>;
   /** The setup record (`loam.setup`), so setup never names or pre-fills the erased network. */
   clearSetupRecord: () => Promise<void>;
+  /**
+   * Every stored passphrase item (db-encryption.ts `clearStoredPassphrase`), above all a passphrase typed in
+   * Encryption settings for the next start: left behind, it stays on a phone that was just reset and keys the
+   * next passphrase network without asking.
+   */
+  clearStoredPassphrase: () => Promise<unknown>;
   /** The host WebView's own storage, which the page only purges if it heard the `wipe` frame. */
   deleteHostWebData: () => Promise<void>;
   closeApp: () => void;
@@ -56,13 +62,13 @@ export type ResetCloseSteps = {
 
 /**
  * Close LOAM after a reset, once what it would otherwise leave on this phone until the next launch (or for
- * good) is gone: the share-sheet cache, the setup record and the host WebView's storage. Best effort: a step
- * that fails never keeps the app open, and the WebView delete is waited for at most `webDataTimeoutMs`, so a
- * native call that never answers can't block the close. Dependencies are injected so the ordering is
- * testable without them.
+ * good) is gone: the share-sheet cache, the setup record, any stored passphrase and the host WebView's
+ * storage. Best effort: a step that fails never keeps the app open, and the WebView delete is waited for at
+ * most `webDataTimeoutMs`, so a native call that never answers can't block the close. Dependencies are
+ * injected so the ordering is testable without them.
  */
 export async function closeAfterReset(steps: ResetCloseSteps, webDataTimeoutMs: number): Promise<void> {
-  for (const step of [steps.clearSharedFiles, steps.clearSetupRecord]) {
+  for (const step of [steps.clearSharedFiles, steps.clearSetupRecord, steps.clearStoredPassphrase]) {
     try {
       await step();
     } catch {
@@ -98,6 +104,8 @@ export function wipeRestartKind(payload: unknown): WipeKeyClearKind {
 export type WipeKeyClearSteps = {
   /** The setup record (`loam.setup`). */
   clearSetupRecord: () => Promise<void>;
+  /** Every stored passphrase item, including one typed for the next start (see {@link ResetCloseSteps}). */
+  clearStoredPassphrase: () => Promise<unknown>;
   /** The last shared file's cached copy. */
   clearSharedFiles: () => Promise<void>;
   /** All of the host WebView's storage. */
@@ -110,11 +118,11 @@ export type WipeKeyClearSteps = {
 
 /**
  * Finish a reset whose device key this app must clear, in the order its kind needs. Never rejects.
- *   - live: forget the setup record first, so it is gone even if a later step dies, then clear the key; on a
- *     verified clear, close LOAM.
+ *   - live: forget the setup record first, so it is gone even if a later step dies, then any stored
+ *     passphrase, then clear the key; on a verified clear, close LOAM.
  *   - resume: delete the shared file and the WebView's storage first (waited for at most `webDataTimeoutMs`;
- *     the WebView has loaded nothing yet in this launch, so this can't race the new network's page), then
- *     clear the key. The setup record and the app stay: the boot carries on.
+ *     the WebView has loaded nothing yet in this launch, so this can't race the new network's page), then any
+ *     stored passphrase, then clear the key. The setup record and the app stay: the boot carries on.
  * A failed clear is returned for the Retry screen, with no acknowledgement and no close.
  */
 export async function finishWipeKeyClear(
@@ -139,6 +147,15 @@ export async function finishWipeKeyClear(
     } catch {
       // best effort: the key clear matters more
     }
+  }
+  // Either kind: the reset erased the network a stored passphrase was for, and on a resume one typed for the
+  // next start before the reset would otherwise key the new database unasked (the launcher asks for the key
+  // only after this clear). Best effort, so the key clear always runs: the copy is a convenience, its
+  // removal reports nothing worth a Retry, and a live close tries it again.
+  try {
+    await steps.clearStoredPassphrase();
+  } catch {
+    // best effort: the key clear matters more
   }
   let result: { ok: boolean; error?: string };
   try {

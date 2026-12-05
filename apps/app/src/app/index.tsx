@@ -85,6 +85,7 @@ import {
 import {
   passphraseEntryProblem,
   passphraseNeedsConfirmation,
+  reportCreatesDatabase,
   type PassphrasePresenceForConfirm,
 } from '@/lib/passphrase-confirm';
 import { ensureHostService } from '@/lib/host-service';
@@ -634,7 +635,8 @@ function HostScreen() {
         setErrorMessage(undefined);
         setErrorDetail(payload.message);
         if (payload.code === DB_LOCKED_CODE) {
-          setLockedNewDatabase(payload.newDatabase === true);
+          // A report after a launcher fault carries no flag and may still lead to a new database: ask twice.
+          setLockedNewDatabase(reportCreatesDatabase(payload.newDatabase));
           setLockedReason(parseLockedReason(payload.reason));
         }
         setErrorCode((current) => {
