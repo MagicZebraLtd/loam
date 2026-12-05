@@ -7,6 +7,14 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
 ## [Unreleased]
 
 ### Fixed
+- **At the edge of range, a member who joined by code could briefly act as a stranger.** When a reconnect
+  got its first step through and lost the second, the member's app went on asking the node for things
+  before the node knew who it was. On a network started from the desktop app, `loam` or a Raspberry Pi,
+  the node answered as if for a brand-new person: an open direct conversation came back empty and the app
+  emptied its own copy of it until the next good connection, a send was refused, and each request added
+  an unknown person to everyone's People list for a day. The app now waits until it is recognised again,
+  and the node no longer creates a person for such a request. Networks hosted from the Android app
+  refused those requests already. (docs/20)
 - **A full disk is no longer reported as a wrong key.** When the host's storage was full or read-only, or
   another program held the database file, LOAM could not open a database that was perfectly good, and said
   so as if the key were wrong: the Android app showed "couldn't be opened with the current key" beside a
@@ -19,6 +27,16 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
   tapping again took the reaction away. The app now says which way each tap goes, and the node leaves a
   reaction that is already that way alone. A browser tab left open from 0.8.0 keeps the old behaviour until
   it is reloaded.
+- **New messages no longer vanish after the host's clock is set back.** With messages set to expire, one
+  message stamped by a clock that ran ahead made the app treat every newer message as already expired and
+  remove it within a minute of arriving, until the node deleted the old one. The app now goes by the node's
+  own clock once the node has reported it.
+- **A connection that stalls as it opens is retried.** If the link dropped between the app connecting and
+  the node's first answer, the app could show "connecting" for good. It now gives up after 15 seconds and
+  connects again.
+- **Removal from a private channel, a ban or a return to the approval queue clears more from the page.**
+  What you had typed there, and the messages and pictures the page had already prepared for display, stayed
+  in the page's memory until it was reloaded. They are dropped at once.
 
 ## [0.8.0] - 2026-12-01
 

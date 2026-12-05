@@ -32,6 +32,12 @@ export type RetentionRecord = { id: typeof RETENTION_RECORD_ID; messageTtlMs?: n
  */
 let nodeClockLeadMs: number | undefined;
 
+/**
+ * Whether {@link nodeClockLeadMs} came from an answer in this page load, not from an earlier visit's record.
+ * Only then is the estimate good enough to stand alone: see {@link expiredMessageIds}.
+ */
+let nodeClockFromAnswer = false;
+
 /** A lead worth keeping: a whole number of milliseconds. */
 function usableLead(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
@@ -45,7 +51,13 @@ function usableLead(value: unknown): number | undefined {
 export function noteNodeClock(serverTime: number | undefined, deviceNow = Date.now()): void {
   if (typeof serverTime === "number" && Number.isSafeInteger(serverTime) && serverTime > 0) {
     nodeClockLeadMs = serverTime - deviceNow;
+    nodeClockFromAnswer = true;
   }
+}
+
+/** Whether the node has reported its clock in this page load (a lead restored from an earlier visit is not). */
+export function nodeClockReported(): boolean {
+  return nodeClockFromAnswer;
 }
 
 /**
@@ -76,6 +88,7 @@ export function restoreNodeClock(records: readonly { id: string }[]): void {
 /** Forget the node's clock, so one test's node can't set the next one's time. */
 export function forgetNodeClockForTests(): void {
   nodeClockLeadMs = undefined;
+  nodeClockFromAnswer = false;
 }
 
 /**
@@ -132,23 +145,30 @@ export function retentionTtlFor(
  * an expired post and the reactions on any expired message. A reply still streaming is spared, as on the node,
  * for up to {@link STREAMING_SPARE_MS}.
  *
- * Callers pass {@link nodeNow} as `clockNow`: the node's clock as this device estimates it. `now` is the later
- * of that and the newest `createdAt` held (a node stamp), which catches a slow estimate up to the last message
- * this device saw. Before the node has reported its clock (an older node, or an offline start with nothing
- * remembered) the estimate is this device's own clock: a slow one can keep a message past the node's TTL by
- * up to how slow it runs, and a fast one prunes early.
+ * Callers pass {@link nodeNow} as `clockNow`: the node's clock as this device estimates it, and
+ * {@link nodeClockReported} as `nodeClockKnown`. When the node has reported its clock in this page load, `now`
+ * is `clockNow` alone. Otherwise `now` is the later of `clockNow` and the newest `createdAt` held (a node
+ * stamp), which catches a slow estimate up to the last message this device saw: before the node has reported
+ * its clock (an older node, or an offline start) the estimate is this device's own clock or a lead as old as
+ * the last visit, and a slow one can keep a message past the node's TTL by up to how slow it runs, while a
+ * fast one prunes early. The catch-up is left out once the clock is known because one message stamped ahead
+ * (a host clock set back since, or a synced post from a node that runs fast) would make every newer message
+ * look older than the TTL and remove it as it arrived.
  */
 export function expiredMessageIds(
   messages: readonly Message[],
   channels: readonly Channel[],
   nodeTtlMs: number | undefined,
   clockNow: number,
+  nodeClockKnown = false,
 ): Set<string> {
   const expired = new Set<string>();
   const channelsById = new Map(channels.map((channel) => [channel.id, channel]));
   let now = clockNow;
-  for (const message of messages) {
-    now = Math.max(now, message.createdAt);
+  if (!nodeClockKnown) {
+    for (const message of messages) {
+      now = Math.max(now, message.createdAt);
+    }
   }
 
   const sparedStream = (message: Message): boolean =>
