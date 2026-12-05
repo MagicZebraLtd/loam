@@ -564,7 +564,7 @@ describe("schema refinements", () => {
       }
     });
 
-    it("ignores a clientMessageId on a reaction: a reaction toggles, so it is never replayed", () => {
+    it("ignores a clientMessageId on a reaction: a reaction says which way it goes instead (`on`)", () => {
       const parsed = MessageCreateRequestSchema.parse({
         type: "reaction",
         targetMessageId: "msg_1",
@@ -572,6 +572,21 @@ describe("schema refinements", () => {
         clientMessageId: "a".repeat(22),
       });
       expect(parsed).not.toHaveProperty("clientMessageId");
+    });
+
+    it("lets a reaction say which way its sender wants it, and never stores that", () => {
+      const request = { type: "reaction", targetMessageId: "msg_1", reaction: "👍" };
+      for (const on of [true, false]) {
+        const parsed = MessageCreateRequestSchema.parse({ ...request, on });
+        expect(parsed).toMatchObject({ on });
+        const stored = MessageSchema.parse({ ...parsed, id: "react_1", authorId: "user.2", createdAt: 1 });
+        expect(stored).not.toHaveProperty("on");
+      }
+      // Left out by a client from before 0.8.1, which the node answers by flipping.
+      expect(MessageCreateRequestSchema.parse(request)).not.toHaveProperty("on");
+      for (const on of ["true", 1, null]) {
+        expect(MessageCreateRequestSchema.safeParse({ ...request, on }).success).toBe(false);
+      }
     });
   });
 

@@ -28,7 +28,8 @@ interface MessageItemProps {
   onDelete: (messageId: string) => void;
   onEdit: (messageId: string, body: string) => Promise<boolean>;
   onOpenThread?: (messageId: string) => void;
-  onReact: (messageId: string, reaction: string) => Promise<void>;
+  /** `on` is what the tap asks for: true to add the reaction, false to take the person's own one away. */
+  onReact: (messageId: string, reaction: string, on: boolean) => Promise<void>;
   /** Open the report dialog for this message (omitted → no report affordance, e.g. for the current user's own). */
   onReport?: (message: Message) => void;
   reactions: ReactionSummary[];
@@ -176,7 +177,10 @@ export function MessageItem({
   }
 
   function react(reaction: string): void {
-    void onReact(message.id, reaction).catch(() => {});
+    // Say which way the tap goes, from what is on screen. A bare "flip" retried after its answer was lost on
+    // a weak link would undo itself on the node.
+    const mine = reactions.some((summary) => summary.reaction === reaction && summary.active);
+    void onReact(message.id, reaction, !mine).catch(() => {});
   }
 
   function closeSheet(): void {

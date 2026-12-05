@@ -61,7 +61,7 @@ export interface ConversationViewProps {
   onDelete: (messageId: string) => void;
   onEdit: (messageId: string, body: string) => Promise<boolean>;
   onLeftChannel: (channelId: string) => void;
-  onReact: (messageId: string, reaction: string) => Promise<void>;
+  onReact: (messageId: string, reaction: string, on: boolean) => Promise<void>;
   onSend: (body: string, attachments?: MessageAttachment[], location?: MessageLocation, clientMessageId?: string) => Promise<void>;
   /** Block (`true`) or unblock (`false`) a user. Omitted → no block controls. */
   onSetBlocked?: (userId: string, blocked: boolean) => Promise<void>;
@@ -582,7 +582,7 @@ interface MessageListProps {
   onDelete: (messageId: string) => void;
   onEdit: (messageId: string, body: string) => Promise<boolean>;
   onOpenThread: (messageId: string) => void;
-  onReact: (messageId: string, reaction: string) => Promise<void>;
+  onReact: (messageId: string, reaction: string, on: boolean) => Promise<void>;
   /** Archived (read-only) channel: per-message mutation affordances are hidden (see MessageItem). */
   readOnly?: boolean;
   reactionsByTarget: Map<string, Message[]>;
@@ -774,7 +774,7 @@ interface ThreadPanelProps {
   /** Archived (read-only) channel: hide per-message mutation affordances in the thread too. */
   readOnly?: boolean;
   onEdit: (messageId: string, body: string) => Promise<boolean>;
-  onReact: (messageId: string, reaction: string) => Promise<void>;
+  onReact: (messageId: string, reaction: string, on: boolean) => Promise<void>;
   onReply: (body: string, attachments?: MessageAttachment[], location?: MessageLocation, clientMessageId?: string) => Promise<void>;
   onUploadAttachment?: (file: File) => Promise<MessageAttachment>;
   parent: Message;

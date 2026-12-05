@@ -14,6 +14,11 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
   again however often the right one was typed, and `loam` said to check the passphrase. Each now says the
   disk may be full and that nothing was deleted, and offers to try again. Free some space and the network
   opens as it was. A start-fresh confirmation is never acted on for this failure. (docs/01)
+- **A reaction tapped again after a lost answer no longer undoes itself.** A reaction was a flip on the
+  node: when the tap got through but its answer was lost at the edge of range, the app showed an error, and
+  tapping again took the reaction away. The app now says which way each tap goes, and the node leaves a
+  reaction that is already that way alone. A browser tab left open from 0.8.0 keeps the old behaviour until
+  it is reloaded.
 
 ## [0.8.0] - 2026-12-01
 

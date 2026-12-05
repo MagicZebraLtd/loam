@@ -1799,7 +1799,7 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
   function createMessage(
     input: MessageCreateRequest,
     authorId: string,
-  ): { message?: Message; deletedMessage?: Message; deletedMessageId?: string; error?: string; forbidden?: boolean } {
+  ): { message?: Message; deletedMessage?: Message; deletedMessageId?: string; unchanged?: boolean; error?: string; forbidden?: boolean } {
     const author = ensureSessionUser(authorId);
 
     // Moderation gates run before any feature-flag checks. A banned author is fully blocked; a
@@ -1941,6 +1941,17 @@ export async function buildApp(options: AppOptions): Promise<LoamApp> {
           message.targetMessageId === input.targetMessageId &&
           message.reaction === input.reaction,
       );
+
+      // A sender who says which way they want it (`on`) and already has it that way gets the present state
+      // back and nothing changes: this is a tap retried after its answer was lost, and flipping it would undo
+      // what they asked for. Nothing is stored, so the caller broadcasts nothing.
+      if (existingIndex >= 0 && input.on === true) {
+        return { message: data.messages[existingIndex], unchanged: true };
+      }
+
+      if (existingIndex < 0 && input.on === false) {
+        return { unchanged: true };
+      }
 
       if (existingIndex >= 0) {
         const deleted = data.messages[existingIndex];

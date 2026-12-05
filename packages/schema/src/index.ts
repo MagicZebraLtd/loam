@@ -1229,6 +1229,13 @@ export const MessageCreateRequestSchema = z
       type: z.literal("reaction"),
       targetMessageId: IdSchema,
       reaction: z.string().min(1).max(64),
+      /**
+       * What the sender wants: `true` to have this reaction on the message, `false` to not have it. The node
+       * then answers a repeat without changing anything, so a tap retried after its answer was lost on a weak
+       * link can't undo itself. Left out, the node flips whatever is there, which is what clients before
+       * 0.8.1 send. Request-only: `ReactionMessageSchema` has no such field.
+       */
+      on: z.boolean().optional(),
     }),
   ])
   // A message needs text, at least one attachment, or a shared location (any one alone is valid).

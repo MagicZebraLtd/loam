@@ -50,6 +50,7 @@ import {
   messageCacheOverflow,
   messageConversationKey,
   newestMessageTimestamp,
+  ownReactionIds,
   reconcileConversationSnapshot,
   staleConversationMessageIds,
   type LiveChanges,
@@ -1473,6 +1474,14 @@ function LoamApp() {
 
         if (result.deletedMessageId) {
           removeMessage(result.deletedMessageId);
+        }
+
+        // The node had already taken this reaction away: this tap repeated a removal whose answer was lost.
+        // The copy still shown here is the only one left, so drop it.
+        if (result.unchanged && request.type === "reaction" && request.on === false) {
+          for (const id of ownReactionIds(messagesRef.current, currentUserIdRef.current, request.targetMessageId, request.reaction)) {
+            removeMessage(id);
+          }
         }
       } catch (error) {
         // The assistant now answers from somewhere else: nothing was sent. Show the new destination (and,
@@ -2999,11 +3008,12 @@ function LoamApp() {
           onEdit={editMessage}
           onLeftChannel={removeChannel}
           onSetBlocked={setBlocked}
-          onReact={(messageId, reaction) =>
+          onReact={(messageId, reaction, on) =>
             sendMessage({
               type: "reaction",
               targetMessageId: messageId,
               reaction,
+              on,
             })
           }
           onSend={(body, attachments, messageLocation, clientMessageId) => {
