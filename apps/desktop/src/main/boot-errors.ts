@@ -10,6 +10,8 @@ import type { DesktopError } from "../shared/ipc.js";
 
 /** The `.code` of the server's "this database didn't open under that key" error. */
 export const DB_UNREADABLE_CODE = "db_encryption_unreadable";
+/** The `.code` of the server's "the disk or the file kept the database closed" error (the key is not at fault). */
+export const DB_STORAGE_UNAVAILABLE_CODE = "db_storage_unavailable";
 /** The `.code` of the boot-time wipe resume that stopped to hand the device-key clear to the launcher. */
 export const WIPE_RESUME_CODE = "db_encryption_wipe_resume";
 
@@ -44,6 +46,10 @@ export function mapBootError(error: unknown, mode: DbEncryptionMode): BootFailur
       return { kind: "failed", error: { code: "port_in_use", detail } };
     case "db_encryption_driver_missing":
       return { kind: "failed", error: { code: "db_encryption_driver_missing", detail } };
+    // A full or read-only disk, or a file another program holds. The key is fine, so this is never the Unlock
+    // screen, whatever the mode: a passphrase network would otherwise be told its right passphrase was wrong.
+    case DB_STORAGE_UNAVAILABLE_CODE:
+      return { kind: "failed", error: { code: "storage_unavailable", detail } };
     case DB_UNREADABLE_CODE:
       return mode === "passphrase"
         ? { kind: "wrong_passphrase" }

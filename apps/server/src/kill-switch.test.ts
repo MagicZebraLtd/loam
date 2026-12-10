@@ -18,7 +18,7 @@ import {
   reopenApp,
   teardownApps,
 } from "./test-support/app-harness.js";
-import { mkdirGate, resetFsFaults, rmGate, wipeMarkerWriteFailure } from "./test-support/fs-faults.js";
+import { lstatFailure, mkdirGate, openSyncFailure, resetFsFaults, rmGate, wipeMarkerWriteFailure } from "./test-support/fs-faults.js";
 
 // `node:fs` fault-injection seams (inert unless a test arms one): see test-support/fs-faults.ts.
 vi.mock("node:fs", async (importOriginal) =>
@@ -597,7 +597,143 @@ describe("kill switch", () => {
     expect(restarted.store.loadMessages()).toEqual([]);
   });
 
-  it("answers wipe_unrecorded with journaled false when the wipe journal could not be written, so no client promises a restart will finish it", async () => {
+  it("finishes a reset it can neither record nor run row by row (a full disk) by deleting the database files", async () => {
+    const { app, dataDir } = await makeApp({ killSwitch: { enabled: true } });
+    const admin = await newSession(app);
+    // An admin edit that lives only in the database's config row: it must come through the file deletion.
+    expect(
+      (
+        await app.server.inject({
+          method: "PATCH",
+          url: "/api/admin/config",
+          headers: { cookie: admin.cookie },
+          payload: { retention: { messageTtlMs: 3_600_000 } },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.server.inject({
+          method: "POST",
+          url: "/api/messages",
+          headers: { cookie: admin.cookie },
+          payload: { type: "channelPost", channelId: "general", body: "MUST_NOT_OUTLIVE_A_FULL_DISK" },
+        })
+      ).statusCode,
+    ).toBe(201);
+
+    // A full disk: no room for the journal file, and none in the write-ahead log for deleting rows.
+    wipeMarkerWriteFailure.armed = true;
+    app.store.wipeAll = () => {
+      throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+    };
+    const wipe = await postKillSwitch(app, admin.cookie);
+    expect(wipe.statusCode).toBe(200);
+    wipeMarkerWriteFailure.armed = false;
+
+    // Done in this process: a fresh database, serving again, with nothing of the old network in it.
+    expect(existsSync(join(dataDir, ".loam-wipe-phase"))).toBe(false);
+    expect(app.store.loadMessages()).toEqual([]);
+    const fresh = await newSession(app);
+    expect(fresh.isAdmin).toBe(true);
+    const settings = () =>
+      app.server.inject({ method: "GET", url: "/api/admin/config", headers: { cookie: fresh.cookie } }).then(
+        (response) => response.json() as { killSwitch: { enabled: boolean }; retention: { messageTtlMs?: number } },
+      );
+    expect(await settings()).toMatchObject({ killSwitch: { enabled: true }, retention: { messageTtlMs: 3_600_000 } });
+
+    // And a restart brings nothing back, and keeps the settings.
+    const restarted = await reopenApp(app, dataDir);
+    expect(restarted.store.loadMessages()).toEqual([]);
+    expect(JSON.stringify(restarted.store.loadUsers())).not.toContain(admin.userId);
+    const kept = (
+      await restarted.server.inject({ method: "GET", url: "/api/admin/config", headers: { cookie: fresh.cookie } })
+    ).json() as { killSwitch: { enabled: boolean }; retention: { messageTtlMs?: number } };
+    expect(kept).toMatchObject({ killSwitch: { enabled: true }, retention: { messageTtlMs: 3_600_000 } });
+  });
+
+  // The journal lands on disk but the folder sync after it fails, so the write reports not durable. The
+  // reset still clears it once done: a journal left behind would make the next start delete the new database.
+  for (const storeFails of [false, true]) {
+    it.skipIf(process.platform === "win32")(
+      `clears a journal it wrote but couldn't prove durable, so a restart keeps what was said after the reset${
+        storeFails ? " (the file deletion fallback)" : ""
+      }`,
+      async () => {
+        const { app, dataDir } = await makeApp({ killSwitch: { enabled: true } });
+        const admin = await newSession(app);
+        expect(
+          (
+            await app.server.inject({
+              method: "POST",
+              url: "/api/messages",
+              headers: { cookie: admin.cookie },
+              payload: { type: "channelPost", channelId: "general", body: "said before the reset" },
+            })
+          ).statusCode,
+        ).toBe(201);
+
+        // The first folder sync in the reset is the journal write's (sync is off, so no sync note is written).
+        openSyncFailure.path = dataDir;
+        openSyncFailure.failOnCall = 1;
+        const wipeAll = app.store.wipeAll.bind(app.store);
+        let journalOnDiskAtWipe: boolean | undefined;
+        let folderSyncsAtWipe: number | undefined;
+        app.store.wipeAll = () => {
+          journalOnDiskAtWipe = existsSync(join(dataDir, ".loam-wipe-phase"));
+          folderSyncsAtWipe = openSyncFailure.count;
+          if (storeFails) {
+            throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+          }
+          wipeAll();
+        };
+        const wipe = await postKillSwitch(app, admin.cookie);
+        expect(wipe.statusCode).toBe(200);
+        expect(journalOnDiskAtWipe).toBe(true);
+        expect(folderSyncsAtWipe).toBe(1);
+        expect(existsSync(join(dataDir, ".loam-wipe-phase"))).toBe(false);
+
+        const after = await newSession(app);
+        expect(
+          (
+            await app.server.inject({
+              method: "POST",
+              url: "/api/messages",
+              headers: { cookie: after.cookie },
+              payload: { type: "channelPost", channelId: "general", body: "said after the reset" },
+            })
+          ).statusCode,
+        ).toBe(201);
+
+        const restarted = await reopenApp(app, dataDir);
+        expect(restarted.store.loadMessages().map((message) => ("body" in message ? message.body : undefined))).toEqual([
+          "said after the reset",
+        ]);
+      },
+    );
+  }
+
+  it.skipIf(process.platform === "win32")(
+    "does not call a full-disk reset done when the file deletion can't be made durable",
+    async () => {
+      const { app, dataDir } = await makeApp({ killSwitch: { enabled: true } });
+      const admin = await newSession(app);
+
+      wipeMarkerWriteFailure.armed = true;
+      app.store.wipeAll = () => {
+        throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+      };
+      // The folder can't be synced after the unlinks: with no journal to finish the wipe at the next start, a
+      // power cut could bring the old database back, so the reset must not report success.
+      openSyncFailure.path = dataDir;
+      const wipe = await postKillSwitch(app, admin.cookie);
+      expect(wipe.statusCode).toBe(503);
+      expect(wipe.json()).toMatchObject({ code: "wipe_unrecorded", journaled: false });
+      expect((await app.server.inject({ method: "GET", url: "/api/config", headers: { cookie: admin.cookie } })).statusCode).toBe(503);
+    },
+  );
+
+  it("answers wipe_unrecorded with journaled false when the wipe could be neither recorded nor carried out, so no client promises a restart will finish it", async () => {
     const { app, dataDir } = await makeApp({ killSwitch: { enabled: true } });
     const admin = await newSession(app);
 
@@ -605,6 +741,8 @@ describe("kill switch", () => {
     app.store.wipeAll = () => {
       throw new Error("disk full");
     };
+    // Nor can the database file be proven gone, so deleting the files instead stops too.
+    lstatFailure.path = join(dataDir, "loam.db");
     const wipe = await postKillSwitch(app, admin.cookie);
     expect(wipe.statusCode).toBe(503);
     expect(wipe.json()).toMatchObject({
@@ -908,17 +1046,20 @@ describe("emergency reset from the host device", () => {
   });
 
   it("tells the launcher, and the terminal UI, whether a restart finishes an incomplete wipe", async () => {
-    const app = await makeApp({ killSwitch: { enabled: false } });
+    const { app, dataDir } = await makeApp({ killSwitch: { enabled: false } });
     app.store.wipeAll = () => {
       throw new Error("disk full");
     };
 
-    // The journal could not be written, so the reset has to be run again after the restart.
+    // The journal could not be written and the database file can't be proven gone, so the reset has to be
+    // run again after the restart.
     wipeMarkerWriteFailure.armed = true;
+    lstatFailure.path = join(dataDir, "loam.db");
     expect(await app.emergencyReset()).toEqual({ complete: false, keyClearRequested: false, journaled: false });
     expect(await app.host.emergencyReset()).toEqual({ complete: false, journaled: false });
 
     // The journal was written, so a restart finishes it.
+    lstatFailure.path = undefined;
     wipeMarkerWriteFailure.armed = false;
     expect(await app.emergencyReset()).toEqual({ complete: false, keyClearRequested: false, journaled: true });
     expect(await app.host.emergencyReset()).toEqual({ complete: false, journaled: true });
@@ -981,13 +1122,15 @@ describe("panic endpoint", () => {
       [false, { code: "wipe_unrecorded", journaled: false }],
       [true, { code: "wipe_incomplete", journaled: true }],
     ] as const) {
-      const { app } = await makeApp({
+      const { app, dataDir } = await makeApp({
         killSwitch: { enabled: true, panicToken: "panic-token-0123456789" },
       });
       app.store.wipeAll = () => {
         throw new Error("disk full");
       };
       wipeMarkerWriteFailure.armed = !journalWrites;
+      // With no journal the reset deletes the database files instead: that can't be verified here either.
+      lstatFailure.path = journalWrites ? undefined : join(dataDir, "loam.db");
       const wipe = await panic(app, "panic-token-0123456789");
       expect(wipe.statusCode).toBe(503);
       expect(wipe.json()).toMatchObject(expected);

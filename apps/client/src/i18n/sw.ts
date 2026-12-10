@@ -493,6 +493,7 @@ export const sw: Translation = {
   "error.assistant_busy": "Msaidizi ana shughuli; jaribu tena baada ya muda mfupi",
   "error.assistant_destination_changed": "Msaidizi sasa anajibu kutoka mahali pengine. Angalia ni wapi, kisha tuma tena.",
   "error.internal_error": "Hitilafu imetokea kwenye nodi hii ya LOAM",
+  "error.storage_unavailable": "Kifaa cha mwenyeji kimejaa, kwa hivyo hakuna kinachoweza kuhifadhiwa kwa sasa. Mjulishe mwenyeji.",
   "error.channel_posting_disabled": "Kuchapisha katika vituo kumezimwa kwenye nodi hii ya LOAM",
   "error.channel_create_disabled": "Kuunda vituo kumezimwa kwenye nodi hii ya LOAM",
   "error.confirmation_required": "Uthibitisho unahitajika: tuma { \"confirm\": \"wipe\" }",

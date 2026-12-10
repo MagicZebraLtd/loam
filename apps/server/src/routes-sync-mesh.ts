@@ -543,7 +543,7 @@ export function registerSyncMeshRoutes(ctx: AppContext): void {
           ...(body.data.transportKey ? { transportKey: body.data.transportKey } : {}),
         });
         const update = { sync: { enabled: true, peers, ...(token ? { token } : {}) } };
-        if (commitAdminConfig(ctx, mergeConfig(ctx.appConfig, update)) === "failed") {
+        if (commitAdminConfig(ctx, mergeConfig(ctx.appConfig, update)) !== "ok") {
           // Nothing was saved, so the code stays unspent for a retry.
           return reply.code(500).send(errorBody("Internal server error"));
         }

@@ -493,6 +493,7 @@ export const fa: Translation = {
   "error.assistant_busy": "دستیار مشغول است؛ کمی بعد دوباره تلاش کنید",
   "error.assistant_destination_changed": "دستیار اکنون از جای دیگری پاسخ می‌دهد. ببینید از کجا، سپس دوباره بفرستید.",
   "error.internal_error": "مشکلی در این گره LOAM پیش آمد",
+  "error.storage_unavailable": "فضای ذخیره‌سازی دستگاه میزبان پر شده است، بنابراین فعلاً چیزی ذخیره نمی‌شود. به میزبان خبر دهید.",
   "error.channel_posting_disabled": "نوشتن در کانال‌ها روی این گرهِ LOAM غیرفعال است",
   "error.channel_create_disabled": "ساخت کانال روی این گرهِ LOAM غیرفعال است",
   "error.confirmation_required": "تأیید لازم است: { \"confirm\": \"wipe\" } را بفرستید",

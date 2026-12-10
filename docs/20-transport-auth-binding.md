@@ -280,6 +280,16 @@ client → server   AAD "loam.ws.proof.v1"        { type:"proof",     connection
   trusted `x-loam-user` set **only** by the tunnel handler, gated by the unforgeable `x-loam-internal`;
   the resolver requires **both** a valid internal token **and** a bound user, and **strips/ignores** any
   client-supplied `x-loam-user`/`x-loam-internal`. Cookie fallback only for `anonymous` sessions.
+  **Nobody is created through the tunnel.** An `anonymous` session on an `optional` node tunnels only
+  with a cookie that already names a session; with none, or a stale one, the tunnel answers 401 and the
+  inner request never runs. It used to run and mint a person for that one request. A member's client was
+  in exactly that state after a reconnect whose handshake got through and whose resume did not (the edge
+  of range): its direct-message history came back empty, sealed and bound to the request, so the client
+  trusted it and emptied its copy, and each request added a stranger to everyone's People list. The
+  client closes the same gap on its side: under an effective `required` mode `attemptFetch` sends nothing
+  on a session that is not `bound` (it waits for a reconnect that is binding one, else throws
+  `SessionMissingError`), and `wsUrl` opens no socket on one, so a cookie left from a typed-address
+  visit can't stand in for the member either.
 - Content routes (incl. images): reachable by a bound session **only through the tunnel** (§2); images
   therefore return sealed bytes, never clear.
 - WS key-confirmation (§7) + server→client sequencing.

@@ -66,6 +66,21 @@ export class DbEncryptionDriverMissingError extends Error {
 }
 
 /**
+ * Thrown by `openInitialStore` when the database could not be opened for a reason that says nothing about
+ * its key or its contents: the disk is full or read-only, the file is locked by another program, the folder
+ * can't be read (`storageFailureReason` in db.ts decides). It must never enter the unreadable-database
+ * recovery chain, whose screens say the key is wrong and offer to set the database aside. Nothing on disk is
+ * touched; the host frees some space or fixes the folder and starts again.
+ */
+export class DbStorageUnavailableError extends Error {
+  readonly code = "db_storage_unavailable" as const;
+  constructor(message: string) {
+    super(message);
+    this.name = "DbStorageUnavailableError";
+  }
+}
+
+/**
  * Thrown by `openInitialStore` when an ephemeral (random, per-boot) key is configured but the data dir
  * holds a `loam.db` that no ephemeral boot wrote: the `.loam-db-ephemeral` marker every ephemeral boot
  * leaves behind is absent, so the file is a persistent database (passphrase-encrypted or plaintext) that a
@@ -256,6 +271,8 @@ export const ERROR_CODES: Record<string, ServerErrorCode> = {
   "Someone here already uses that name": "display_name_taken",
   // The generic 5xx body (see the app's error handler) — internal detail is logged, never returned.
   "Internal server error": "internal_error",
+  // The 507 the error handler answers when a write fails because the host's disk is full.
+  "The host's storage is full": "storage_unavailable",
   // A request whose `Host` names something this node doesn't serve (DNS rebinding): 421.
   "This address isn't served by this LOAM node": "host_not_allowed",
   // Every other refusal string needs a code too, or a 15-locale client shows English. Several

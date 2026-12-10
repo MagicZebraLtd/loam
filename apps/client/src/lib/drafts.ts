@@ -99,6 +99,23 @@ export function sendAttemptFor(previous: SendAttempt | undefined, content: strin
   return previous?.content === content ? previous : { content, clientMessageId: newClientMessageId() };
 }
 
+/**
+ * Forget the draft and unfinished send kept for channel `channelId` (`channel:<id>`) and for each thread under
+ * it (`thread:<parent post id>`, which doesn't name the channel, so the caller passes the posts it held there).
+ * A channel the person can no longer see must not keep what they typed in it, in memory or back in the box
+ * if they are added again.
+ */
+export function clearDraftsForChannel(channelId: string, threadParentIds: Iterable<string>): void {
+  const keys = [`channel:${channelId}`];
+  for (const parentId of threadParentIds) {
+    keys.push(`thread:${parentId}`);
+  }
+  for (const key of keys) {
+    drafts.delete(key);
+    attempts.delete(key);
+  }
+}
+
 /** Forget every draft and every unfinished send attempt. */
 export function clearDrafts(): void {
   drafts.clear();

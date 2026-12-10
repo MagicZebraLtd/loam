@@ -1404,13 +1404,22 @@ export function registerTransportRoutes(ctx: AppContext): void {
     //  • anonymous → optional/off best-effort cookie-auth: forward the cookie as before. Under
     //    `required` mode an anonymous session may not tunnel content at all — it must resume first,
     //    else a captured cookie tunnelled through an attacker's own session would impersonate.
+    //  • anonymous with no cookie that names a session → refused. The inner request would mint a new
+    //    person for this one request and answer on their behalf. A member whose reconnect got its
+    //    handshake through but not its resume is in exactly this state: their DM history came back
+    //    empty, sealed and bound to the request, their client took it as the node's word and emptied its
+    //    copy, and every such request added a stranger to everyone's People list. Nobody is ever created
+    //    through the tunnel: a new member's identity comes from the sealed resume, or from the cookie
+    //    routes for a typed-address client, which doesn't tunnel.
     const tunnelSession = ctx.transportRequestSessions.get(request);
     if (tunnelSession?.authMode === "bound" && tunnelSession.userId) {
       headers["x-loam-user"] = tunnelSession.userId;
     } else if (ctx.effectiveTransportEncryption() === "required") {
       return reply.code(401).send(errorBody("Resume an identity before tunnelling content"));
-    } else if (typeof request.headers.cookie === "string") {
+    } else if (typeof request.headers.cookie === "string" && ctx.getSessionUserIdFromRequest(request) !== undefined) {
       headers.cookie = request.headers.cookie;
+    } else {
+      return reply.code(401).send(errorBody("Resume an identity before tunnelling content"));
     }
     if (hasBody) {
       headers["content-type"] = "application/json";
@@ -1427,10 +1436,9 @@ export function registerTransportRoutes(ctx: AppContext): void {
       payload: hasBody ? JSON.stringify(payload?.body) : undefined,
     });
 
-    // Forward a freshly-minted session cookie on the OUTER response for an ANONYMOUS optional-mode tunnel
-    // (identity bootstrap through the tunnel) — the browser must see Set-Cookie to store it. A bound
-    // session's inner request mints no cookie (identity came via `x-loam-user`), so there's nothing to
-    // forward there.
+    // Forward a cookie the inner request set (an anonymous optional-mode session ending, which clears it) on
+    // the OUTER response: the browser must see Set-Cookie to act on it. No inner request mints one any more
+    // (a bound session's identity came via `x-loam-user`, an anonymous one's cookie already names a session).
     // The inner request is never request-logged (it would print the hidden path — `loamLogController`),
     // which also silences its 5xx error line; keep a path-free trace of the failure on the outer request.
     if (injected.statusCode >= 500) {

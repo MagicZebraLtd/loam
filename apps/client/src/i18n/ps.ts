@@ -493,6 +493,7 @@ export const ps: Translation = {
   "error.assistant_busy": "مرستندوی بوخت دی؛ لږ وروسته بیا هڅه وکړئ",
   "error.assistant_destination_changed": "مرستندوی اوس له بل ځای ځواب ورکوي. وګورئ چې له کوم ځای، بیا یې بیا ولېږئ.",
   "error.internal_error": "په دې LOAM نوډ کې یوه ستونزه رامنځته شوه",
+  "error.storage_unavailable": "د کوربه په وسیله کې ځای نه دی پاتې، نو اوس هېڅ شی نه شي خوندي کېدای. کوربه ته ووایئ.",
   "error.channel_posting_disabled": "پر دې LOAM نوډ په چینلونو کې لیکل غیرفعال دي",
   "error.channel_create_disabled": "پر دې LOAM نوډ د چینل جوړول غیرفعال دي",
   "error.confirmation_required": "تصدیق ته اړتیا ده: { \"confirm\": \"wipe\" } واستوئ",

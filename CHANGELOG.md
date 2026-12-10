@@ -4,6 +4,70 @@ All notable changes to LOAM are recorded here. LOAM is a local-first, off-grid m
 `README.md` and `MISSION.md`). Format loosely follows [Keep a Changelog](https://keepachangelog.com);
 the project is pre-1.0, so the surface can still change. Dates are UTC.
 
+## [Unreleased]
+
+### Fixed
+- **Settings saved on a "Private and short-lived" network now survive a restart.** Such a network starts
+  with a new database every time, and saved settings were kept in the database: whatever an admin changed
+  in the admin page (joining by approval, the Emergency Reset and its panic link, how long messages are
+  kept, the network's name) silently went back to its starting value the next time LOAM was opened. Each
+  save is now also written to the node's `config.json`. A sync token or a chat service key entered in the
+  admin page is not written to that plain file, so sync and that service are off after a restart and need
+  setting up again. The same applies to `loam --encrypt` with an empty passphrase. (docs/12)
+- **Android: an Emergency Reset and a new network forget a passphrase saved for the next start.** Encryption
+  settings can keep the passphrase so the next start doesn't ask. That copy stayed on the phone after an
+  Emergency Reset, and the next passphrase network was then created under it without the host being asked.
+  It is now removed by a reset and by every new network.
+- **Android: after a start-up problem, a new network's passphrase is always asked for twice.** In a few
+  failure cases the app asked for a new network's passphrase only once, so a typing mistake could lock the
+  host out of it at the next start.
+- **A change to the on-device assistant in the admin page no longer undoes the phone's model choice.** If
+  the host had switched model, or switched the model off, since LOAM started, saving any on-device field in
+  the admin page wrote the earlier choice back for the next start. Only the fields that were changed are
+  written now.
+- **At the edge of range, a member who joined by code could briefly act as a stranger.** When a reconnect
+  got its first step through and lost the second, the member's app went on asking the node for things
+  before the node knew who it was. On a network started from the desktop app, `loam` or a Raspberry Pi,
+  the node answered as if for a brand-new person: an open direct conversation came back empty and the app
+  emptied its own copy of it until the next good connection, a send was refused, and each request added
+  an unknown person to everyone's People list for a day. The app now waits until it is recognised again,
+  and the node no longer creates a person for such a request. Networks hosted from the Android app
+  refused those requests already. (docs/20)
+- **Emergency Reset works when the disk is full.** On a network that isn't encrypted on disk (the default
+  for `loam` and a Raspberry Pi, and "Off" in the apps), a full disk left the reset unable to delete
+  anything or to record that it had been asked: it said it could not be completed, and after a restart
+  every message was served again. It now deletes the database files instead, which needs no free space,
+  and finishes. Encrypted networks already did. (docs/02)
+- **A device on the network can no longer fill the node's error log.** An oversized or malformed socket
+  message closed that connection, as it should, but each one also wrote an error with a stack trace to the
+  node's log (logcat, on the Android host), before anything checked who sent it. Those are no longer logged
+  as errors.
+- **Members are told when the host's device is out of storage.** While the host's disk was full, every
+  post, edit and delete failed with a generic error and nothing said why. The app now says the host's
+  device is out of storage and to tell the host. Nothing is half-saved in that state.
+- **A full disk is no longer reported as a wrong key.** When the host's storage was full or read-only, or
+  another program held the database file, LOAM could not open a database that was perfectly good, and said
+  so as if the key were wrong: the Android app showed "couldn't be opened with the current key" beside a
+  button that sets the database aside and starts a new network, the desktop app asked for the passphrase
+  again however often the right one was typed, and `loam` said to check the passphrase. Each now says the
+  disk may be full and that nothing was deleted, and offers to try again. Free some space and the network
+  opens as it was. A start-fresh confirmation is never acted on for this failure. (docs/01)
+- **A reaction tapped again after a lost answer no longer undoes itself.** A reaction was a flip on the
+  node: when the tap got through but its answer was lost at the edge of range, the app showed an error, and
+  tapping again took the reaction away. The app now says which way each tap goes, and the node leaves a
+  reaction that is already that way alone. A browser tab left open from 0.8.0 keeps the old behaviour until
+  it is reloaded.
+- **New messages no longer vanish after the host's clock is set back.** With messages set to expire, one
+  message stamped by a clock that ran ahead made the app treat every newer message as already expired and
+  remove it within a minute of arriving, until the node deleted the old one. The app now goes by the node's
+  own clock once the node has reported it.
+- **A connection that stalls as it opens is retried.** If the link dropped between the app connecting and
+  the node's first answer, the app could show "connecting" for good. It now gives up after 15 seconds and
+  connects again.
+- **Removal from a private channel, a ban or a return to the approval queue clears more from the page.**
+  What you had typed there, and the messages and pictures the page had already prepared for display, stayed
+  in the page's memory until it was reloaded. They are dropped at once.
+
 ## [0.8.0] - 2026-12-01
 
 A security and privacy release: the fixes from November's security reviews, external and internal, and from a

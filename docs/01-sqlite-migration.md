@@ -247,6 +247,19 @@ launcher side) talk over the existing `nodejs.channel` bridge, mirroring the req
    database before this boot** removes whatever the open created (a codec that never engaged writes a
    plaintext file) and rethrows, and the plaintext probe only runs on a file that already carries the
    plaintext SQLite header — so a failed keyed open never leaves a plaintext database behind.
+   **A full disk is not a wrong key.** On a full or read-only disk SQLite can't create the `-wal` and
+   `-shm` files beside a healthy database, and both drivers answer "unable to open database file". The
+   same goes for a file another program has locked. `storageFailureReason` (db.ts) recognises those
+   failures (SQLite's CANTOPEN, FULL, IOERR, BUSY, LOCKED, READONLY, PERM and NOMEM, and the operating
+   system's ENOSPC, EROFS, EACCES and the like), for a plaintext database as well as an encrypted one.
+   `openInitialStore` then reports `db_storage_unavailable` and stops, before the migration /
+   plaintext-probe / start-fresh chain: nothing on disk is touched, and a start-fresh confirmation left
+   from an earlier screen is not honoured. The hosts say the disk may be full and offer Retry; none of
+   them asks for the passphrase again or offers to set the database aside. A wrong key and a damaged file
+   (NOTADB, CORRUPT) still go down the recovery chain as before. On a boot with a key, the check
+   of a leftover `loam.db.premigration` backup also leaves both files alone when its probe fails this way,
+   where it used to restore the old snapshot over the live database. (A boot with no key has no probe and
+   restores the backup as before.)
 5. **Ephemeral wipe.** For `mode === 'ephemeral'`, main.js deletes any stale `loam.db`/`loam.db-wal`/
    `loam.db-shm` files in `dataDir` (best-effort, `ENOENT` ignored) *before* requiring the server —
    because the key is fresh every launch, a DB encrypted under a previous launch's key can never be

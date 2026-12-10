@@ -56,9 +56,9 @@ export function applySearchChange(results: Message[], change: SearchChange, term
 
 /**
  * Drop the results past their retention, by the rule conversations use (`expiredMessageIds`). `held` is what the
- * app holds: it is judged alongside the results, so `now` is the later of `clockNow` and the newest `createdAt`
- * of either, as for conversations, and a reply whose expired post the app holds goes with it. Returns `results`
- * itself when nothing expired.
+ * app holds: it is judged alongside the results, so `now` is found as for conversations (the later of `clockNow`
+ * and the newest `createdAt` of either, unless `nodeClockKnown`), and a reply whose expired post the app holds
+ * goes with it. Returns `results` itself when nothing expired.
  */
 export function pruneExpiredResults(
   results: Message[],
@@ -66,12 +66,13 @@ export function pruneExpiredResults(
   nodeTtlMs: number | undefined,
   clockNow: number,
   held: readonly Message[] = [],
+  nodeClockKnown = false,
 ): Message[] {
   if (!results.length) {
     return results;
   }
 
-  const expired = expiredMessageIds([...results, ...held], channels, nodeTtlMs, clockNow);
+  const expired = expiredMessageIds([...results, ...held], channels, nodeTtlMs, clockNow, nodeClockKnown);
   return results.some((message) => expired.has(message.id))
     ? results.filter((message) => !expired.has(message.id))
     : results;
