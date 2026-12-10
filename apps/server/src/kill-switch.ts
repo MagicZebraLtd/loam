@@ -126,9 +126,10 @@ export function createKillSwitch(ctx: AppContext) {
     // node locked in memory only, with the next boot serving the original messages. It decides what an
     // incomplete-wipe notice may promise about a restart, and whether the result carries the durable phase.
     let journaled = false;
-    // Whether the journal is still on disk and this function's to clear once the in-process wipe is done:
-    // true for the ephemeral and plaintext branches (cleared in the shared tail, after the fresh store is
-    // loaded); the hooked fixed-key branch leaves it for the launcher, the no-hook one clears it itself.
+    // Whether the journal may be on disk and is this function's to clear once the in-process wipe is done:
+    // true for the ephemeral and plaintext branches whatever their write reported (a write whose folder sync
+    // failed can still have put the file in place), cleared in the shared tail after the fresh store is
+    // loaded; the hooked fixed-key branch leaves it for the launcher, the no-hook one clears it itself.
     let journalToClear = false;
 
     /** The closing sentence of every incomplete-wipe notice: what a restart does, which depends on whether
@@ -386,7 +387,9 @@ export function createKillSwitch(ctx: AppContext) {
         // deletes every artifact and restores config.json before anything is served. Confidentiality-first: a
         // failed write does NOT abort the wipe (the notices then say a restart will not finish it).
         journaled = ctx.lifecycle.writeWipeJournal("delete-pending", ctx.lifecycle.sanitizeConfigForRestart(ctx.appConfig));
-        journalToClear = journaled;
+        // Cleared in the tail even when the write reported failure: the file can be in place with only the
+        // folder sync failed, and left behind it would make the next start delete the new database.
+        journalToClear = true;
         if (!journaled) {
           ctx.server.log.error(
             "Kill switch (ephemeral key): could NOT durably write the wipe journal (intent + config) before the " +
@@ -432,7 +435,10 @@ export function createKillSwitch(ctx: AppContext) {
         // is done. Confidentiality-first: a failed write does NOT abort the wipe (the notices then say a restart
         // will not finish it).
         journaled = ctx.lifecycle.writeWipeJournal("delete-pending", ctx.lifecycle.sanitizeConfigForRestart(ctx.appConfig));
-        journalToClear = journaled;
+        // Cleared in the tail even when the write reported failure: the file can be in place with only the
+        // folder sync failed, and left behind it would make the next start delete the new database (the file
+        // deletion fallback below doesn't remove it either).
+        journalToClear = true;
         if (!journaled) {
           ctx.server.log.error(
             "Kill switch (plaintext): could NOT durably write the wipe journal (intent + config) before the logical " +

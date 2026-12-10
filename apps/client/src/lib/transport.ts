@@ -994,14 +994,16 @@ async function reHandshake(): Promise<boolean> {
   if (reHandshakeInFlight) {
     return reHandshakeInFlight;
   }
-  const imageModeBefore = getImageTransportMode();
   reHandshakeInFlight = doReHandshake();
   try {
     return await reHandshakeInFlight;
   } finally {
     reHandshakeInFlight = undefined;
     // Images count the tunnel as ready while this runs; one that leaves the session unbound makes them wait.
-    if (getImageTransportMode() !== imageModeBefore) notifyImageTransportChanged();
+    // Told every time, even when the mode ends where it began: an image that mounted mid-run read "tunnel",
+    // and unless it now reads "pending" a later bind looks like no change to it and it stays blank. A
+    // subscriber whose reading is unchanged doesn't re-render.
+    notifyImageTransportChanged();
   }
 }
 

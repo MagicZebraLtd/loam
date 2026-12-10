@@ -15,10 +15,12 @@ import {
   fingerprint,
   getCachedHostPublicKey,
   getHostKeyMismatch,
+  getImageTransportMode,
   getPendingHostKeyChange,
   getSession,
   inviteQrHostKey,
   isHostKeyPinBroken,
+  reestablishSession,
   rejectPendingHostKey,
   releaseImageUrl,
   resetTransportStateForTests,
@@ -607,6 +609,80 @@ describe("clearing the image cache while images are mounted (review 2026-09-25 #
       await resumeIdentity();
       await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/bound"));
       expect(tunnelCalls()).toBe(1);
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+  });
+
+  it("an image mounted during a reconnect that fails loads once a later reconnect binds the session", async () => {
+    const host = createTransportIdentity();
+    window.location.hash = `#k=${host.publicKey}`;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const node = tunnelNode(host, () => ({ status: 200, json: {} }));
+    // How the next resume goes: answered by the node, refused at the edge of range, or held until released.
+    let resume: "ok" | "fail" | "hold" = "ok";
+    let releaseHeld: ((error: Error) => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url === "/api/session/resume" && resume === "fail") {
+          throw new TypeError("Failed to fetch");
+        }
+        if (url === "/api/session/resume" && resume === "hold") {
+          return new Promise<Response>((_resolve, reject) => {
+            releaseHeld = reject;
+          });
+        }
+        return node(url, init);
+      }),
+    );
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test/rebound");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    function Img() {
+      return h("img", { src: useEncryptedImage("/img/a") });
+    }
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    try {
+      await ensureSession("optional", host.publicKey);
+      await resumeIdentity();
+
+      // A reconnect whose resume fails leaves the session unbound.
+      resume = "fail";
+      expect(await reestablishSession()).toBe(false);
+      expect(getImageTransportMode()).toBe("pending");
+
+      // A second reconnect is binding a session when the image mounts, so it reads the tunnel as ready.
+      resume = "hold";
+      const second = reestablishSession();
+      await vi.waitFor(() => expect(releaseHeld).toBeDefined());
+      expect(getImageTransportMode()).toBe("tunnel");
+      await act(async () => {
+        render(h(Img, null), container);
+        await flush();
+      });
+
+      // That resume fails too: the image's request resolves to nothing.
+      await act(async () => {
+        releaseHeld!(new TypeError("Failed to fetch"));
+        expect(await second).toBe(false);
+        await flush();
+      });
+      expect(getImageTransportMode()).toBe("pending");
+      expect(container.querySelector("img")?.hasAttribute("src")).toBe(false);
+
+      // A third reconnect binds the session, and the same mounted image loads without a remount.
+      resume = "ok";
+      await act(async () => {
+        expect(await reestablishSession()).toBe(true);
+        await flush();
+      });
+      await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/rebound"));
     } finally {
       render(null, container);
       container.remove();

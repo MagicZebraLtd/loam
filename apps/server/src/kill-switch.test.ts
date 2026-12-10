@@ -652,6 +652,67 @@ describe("kill switch", () => {
     expect(kept).toMatchObject({ killSwitch: { enabled: true }, retention: { messageTtlMs: 3_600_000 } });
   });
 
+  // The journal lands on disk but the folder sync after it fails, so the write reports not durable. The
+  // reset still clears it once done: a journal left behind would make the next start delete the new database.
+  for (const storeFails of [false, true]) {
+    it.skipIf(process.platform === "win32")(
+      `clears a journal it wrote but couldn't prove durable, so a restart keeps what was said after the reset${
+        storeFails ? " (the file deletion fallback)" : ""
+      }`,
+      async () => {
+        const { app, dataDir } = await makeApp({ killSwitch: { enabled: true } });
+        const admin = await newSession(app);
+        expect(
+          (
+            await app.server.inject({
+              method: "POST",
+              url: "/api/messages",
+              headers: { cookie: admin.cookie },
+              payload: { type: "channelPost", channelId: "general", body: "said before the reset" },
+            })
+          ).statusCode,
+        ).toBe(201);
+
+        // The first folder sync in the reset is the journal write's (sync is off, so no sync note is written).
+        openSyncFailure.path = dataDir;
+        openSyncFailure.failOnCall = 1;
+        const wipeAll = app.store.wipeAll.bind(app.store);
+        let journalOnDiskAtWipe: boolean | undefined;
+        let folderSyncsAtWipe: number | undefined;
+        app.store.wipeAll = () => {
+          journalOnDiskAtWipe = existsSync(join(dataDir, ".loam-wipe-phase"));
+          folderSyncsAtWipe = openSyncFailure.count;
+          if (storeFails) {
+            throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+          }
+          wipeAll();
+        };
+        const wipe = await postKillSwitch(app, admin.cookie);
+        expect(wipe.statusCode).toBe(200);
+        expect(journalOnDiskAtWipe).toBe(true);
+        expect(folderSyncsAtWipe).toBe(1);
+        expect(existsSync(join(dataDir, ".loam-wipe-phase"))).toBe(false);
+
+        const after = await newSession(app);
+        expect(
+          (
+            await app.server.inject({
+              method: "POST",
+              url: "/api/messages",
+              headers: { cookie: after.cookie },
+              payload: { type: "channelPost", channelId: "general", body: "said after the reset" },
+            })
+          ).statusCode,
+        ).toBe(201);
+
+        const restarted = await reopenApp(app, dataDir);
+        expect(restarted.store.loadMessages().map((message) => ("body" in message ? message.body : undefined))).toEqual([
+          "said after the reset",
+        ]);
+      },
+    );
+  }
+
   it.skipIf(process.platform === "win32")(
     "does not call a full-disk reset done when the file deletion can't be made durable",
     async () => {

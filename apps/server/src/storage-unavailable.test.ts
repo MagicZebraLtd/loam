@@ -232,4 +232,44 @@ describe("a write that fails because the host's storage is full", () => {
       expect(await servedBodies(app, alice.cookie)).not.toContain("goes nowhere");
     });
   }
+
+  // A settings save stores its row inside `commitAdminConfig`, which catches the error itself, so the route
+  // must word the full disk on its own rather than leave it to the global error handler.
+  const settingsFailures = {
+    "a full disk": {
+      failure: fullDiskErrors["node:sqlite"],
+      status: 507,
+      body: { error: "The host's storage is full", code: "storage_unavailable" },
+    },
+    "an ordinary error": {
+      failure: () => new Error("boom"),
+      status: 500,
+      body: { error: "Internal server error", code: "internal_error" },
+    },
+  };
+
+  for (const [name, { failure, status, body }] of Object.entries(settingsFailures)) {
+    it(`answers a settings save that can't be stored because of ${name} with ${status}, and changes nothing`, async () => {
+      const { app } = await makeApp();
+      const admin = await newSession(app);
+      expect(admin.isAdmin).toBe(true);
+      app.store.setConfigValue = () => {
+        throw failure();
+      };
+
+      const response = await app.server.inject({
+        method: "PATCH",
+        url: "/api/admin/config",
+        headers: { cookie: admin.cookie },
+        payload: { node: { name: "Renamed on a full disk" } },
+      });
+
+      expect(response.statusCode).toBe(status);
+      expect(response.json()).toEqual(body);
+      const settings = (
+        await app.server.inject({ method: "GET", url: "/api/admin/config", headers: { cookie: admin.cookie } })
+      ).json() as { node: { name: string } };
+      expect(settings.node.name).not.toBe("Renamed on a full disk");
+    });
+  }
 });

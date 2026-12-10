@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 import type { AppContext } from "./app-context.js";
 import { configRowJson, mergeConfig } from "./config.js";
+import { storageIsFull } from "./db.js";
 import { activeBackendKey, llmProviderRefusal } from "./llm.js";
 import { errorBody } from "./errors.js";
 import { makeAdminSetupCode } from "./identity.js";
@@ -344,7 +345,7 @@ export function registerAdminRoutes(ctx: AppContext): void {
 export function applyConfigUpdate(
   ctx: AppContext,
   update: LoamConfigUpdate,
-): { ok: true } | { ok: false; status: 400 | 500; error: string } {
+): { ok: true } | { ok: false; status: 400 | 500 | 507; error: string } {
   // A link code (sync-links.ts) is written by setup and removed once used; a form an admin loaded
   // earlier still holding it must not put a spent code back, nor can a save add one.
   if (update.sync?.peers) {
@@ -392,7 +393,12 @@ export function applyConfigUpdate(
     return { ok: false, status: 400, error: refusal };
   }
 
-  if (commitAdminConfig(ctx, next) === "failed") {
+  const committed = commitAdminConfig(ctx, next);
+  if (committed === "storage_full") {
+    // The answer every other write gives on a full disk, so the admin learns why the save didn't take.
+    return { ok: false, status: 507, error: "The host's storage is full" };
+  }
+  if (committed === "failed") {
     return { ok: false, status: 500, error: "Internal server error" };
   }
   return { ok: true };
@@ -418,9 +424,10 @@ function withoutKeyForNewServiceOrigin(current: LoamConfig, next: LoamConfig, up
  * may have invalidated, setup-code bookkeeping, the bot and mesh identities, and the `configUpdated`
  * broadcast. Shared by `PATCH /api/admin/config` and accepting a sync link request. "failed" (nothing
  * applied) when a launcher-owned `llm.onDevice` edit couldn't reach config.json or the row couldn't be stored
- * (config.json's `llm.onDevice` is then put back as it was).
+ * (config.json's `llm.onDevice` is then put back as it was); "storage_full" (nothing applied either) when the
+ * row couldn't be stored because the disk is full, so the route can say so.
  */
-export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "failed" {
+export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "failed" | "storage_full" {
   // Before anything is applied: a launcher-owned `llm.onDevice` edit that can't reach config.json would be
   // reverted at the next boot, so refuse the whole save rather than half-apply it.
   const onDeviceWrite = writeThroughLauncherOwnedOnDevice(ctx, ctx.appConfig, next);
@@ -445,7 +452,7 @@ export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "fa
     if (onDeviceWrite === "written" && writeThroughLauncherOwnedOnDevice(ctx, next, ctx.appConfig) !== "written") {
       ctx.server.log.error("Couldn't put llm.onDevice back in config.json after the failed save; the next start uses the new value");
     }
-    return "failed";
+    return storageIsFull(error) ? "storage_full" : "failed";
   }
   ctx.appConfig = next;
   // An ephemeral-key node's database, and the row just stored in it, is gone at the next start: config.json is
