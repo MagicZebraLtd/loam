@@ -209,6 +209,22 @@ export function repliesFor(messages: Message[], parentMessageId: string): Messag
 }
 
 /**
+ * The ids of one person's reactions of one emoji on one message, among the messages held. There is one at
+ * most on the node; a held copy is what a removal that the node has already made must still take away.
+ */
+export function ownReactionIds(messages: Message[], userId: string, targetMessageId: string, reaction: string): string[] {
+  return messages
+    .filter(
+      (message) =>
+        message.type === "reaction" &&
+        message.authorId === userId &&
+        message.targetMessageId === targetMessageId &&
+        message.reaction === reaction,
+    )
+    .map((message) => message.id);
+}
+
+/**
  * Aggregate the reactions targeting a message into per-emoji buckets, sorted by count descending then
  * emoji locale order.
  *

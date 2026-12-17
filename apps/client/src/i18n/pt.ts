@@ -493,6 +493,7 @@ export const pt: Translation = {
   "error.assistant_busy": "O assistente está ocupado; tente novamente em instantes",
   "error.assistant_destination_changed": "O assistente agora responde de outro lugar. Veja de onde e envie novamente.",
   "error.internal_error": "Algo deu errado neste nó LOAM",
+  "error.storage_unavailable": "O dispositivo do anfitrião está sem espaço de armazenamento, então nada pode ser salvo agora. Avise o anfitrião.",
   "error.channel_posting_disabled": "A publicação em canais está desativada neste nó LOAM",
   "error.channel_create_disabled": "A criação de canais está desativada neste nó LOAM",
   "error.confirmation_required": "Confirmação necessária: envie { \"confirm\": \"wipe\" }",

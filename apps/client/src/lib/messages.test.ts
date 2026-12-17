@@ -16,6 +16,7 @@ import {
   messageCacheOverflow,
   messageConversationKey,
   newestMessageTimestamp,
+  ownReactionIds,
   reactionSummary,
   reconcileConversationSnapshot,
   repliesFor,
@@ -271,6 +272,20 @@ describe("repliesFor", () => {
 
   it("returns an empty array when no reply matches", () => {
     expect(repliesFor([post("p1", 1), reply("r1", 2, "other")], "p1")).toEqual([]);
+  });
+});
+
+describe("ownReactionIds", () => {
+  it("finds only this person's reaction of that emoji on that message", () => {
+    const held: Message[] = [
+      post("p1", 1),
+      reaction("x1", 2, "p1", "👍", ME),
+      reaction("x2", 3, "p1", "👍", "user.a"), // someone else's
+      reaction("x3", 4, "p1", "🎉", ME), // another emoji
+      reaction("x4", 5, "p2", "👍", ME), // another message
+    ];
+    expect(ownReactionIds(held, ME, "p1", "👍")).toEqual(["x1"]);
+    expect(ownReactionIds(held, ME, "p1", "❤️")).toEqual([]);
   });
 });
 

@@ -13,6 +13,7 @@ const BOOT_ERROR_KEYS: Readonly<Record<string, AppCatalogKey>> = {
   db_encryption_plaintext_unconverted: 'boot.plaintextBody',
   db_encryption_driver_missing: 'boot.driverMissingBody',
   port_in_use: 'boot.portInUseBody',
+  db_storage_unavailable: 'boot.storageBody',
   kill_switch_wipe_incomplete: 'boot.wipeUnfinishedBody',
   kill_switch_wipe_resumed: 'boot.wipeUnfinishedBody',
   kill_switch_wipe_no_marker: 'boot.wipeUnfinishedBody',
@@ -23,6 +24,16 @@ const BOOT_ERROR_KEYS: Readonly<Record<string, AppCatalogKey>> = {
 
 /** Every boot error code mapped here, for the test that checks they all name catalog keys. */
 export const BOOT_ERROR_CODES: readonly string[] = Object.keys(BOOT_ERROR_KEYS);
+
+// Boot failures that LOAM didn't cause and that changed nothing on disk: another app holds the port, or the
+// phone's storage is full or can't be written. The runtime stays alive, so Retry boots again in-process.
+// These must never lead to a start-fresh: the database is fine, it just can't be opened right now.
+const PLAIN_RETRY_CODES: ReadonlySet<string> = new Set(['port_in_use', 'db_storage_unavailable']);
+
+/** True when the error screen for `code` offers a plain in-process Retry and no other recovery. */
+export function bootErrorOffersPlainRetry(code: string | undefined): boolean {
+  return code !== undefined && PLAIN_RETRY_CODES.has(code);
+}
 
 /**
  * The catalog text for a boot error `code`. `db_encryption_unreadable` has none: its screen's title and

@@ -677,6 +677,8 @@ describe("dbEncryptionRecoveryForCode (P1-4-RN, Sol round 8)", () => {
   it("returns null for codes with no dedicated recovery (and for undefined)", () => {
     expect(dbEncryptionRecoveryForCode("boot_timeout")).toBeNull();
     expect(dbEncryptionRecoveryForCode("db_encryption_unavailable")).toBeNull();
+    // Full or read-only storage: the key is fine, so no key or start-fresh recovery, only a Retry.
+    expect(dbEncryptionRecoveryForCode("db_storage_unavailable")).toBeNull();
     expect(dbEncryptionRecoveryForCode(undefined)).toBeNull();
   });
 });

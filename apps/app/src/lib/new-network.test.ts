@@ -208,6 +208,59 @@ describe('prepareNewNetwork', () => {
     expect(after).not.toBe(before);
   });
 
+  it('forgets a passphrase typed for the next start, whatever the new mode, so the new network asks for its own', async () => {
+    // Review 2026-12-05: "Choose every setting myself" over a passphrase network kept passphrase mode and the
+    // stored entry, and the first key request then keyed the new network with it, unasked.
+    const CANDIDATE = 'loam-db-encryption-passphrase-candidate';
+    const SET = 'loam-db-encryption-passphrase-set';
+    const cases: Array<[import('./db-encryption').DbEncryptionMode, SetupRecord['preset']]> = [
+      ['passphrase', 'custom'],
+      ['passphrase', 'private'],
+      ['passphrase', 'community'],
+      ['persistent', 'custom'],
+      ['ephemeral', 'private'],
+      ['off', 'community'],
+    ];
+    for (const [current, preset] of cases) {
+      resetSecureStoreMock();
+      setPendingNewNetwork(undefined);
+      await setDbEncryptionMode(current);
+      await secureStoreMock.setItemAsync(SET, '1');
+      await setPassphraseCandidate('correct horse');
+      expect(await prepareNewNetwork({ preset, nodeName: 'Camp', connection: 'wifi' }, 'en'), `${current} ${preset}`).toEqual({
+        ok: true,
+      });
+      expect(await secureStoreMock.getItemAsync(CANDIDATE), `${current} ${preset}`).toBeNull();
+      // With no "passphrase set" record, the locked screen asks for the new network's first passphrase twice.
+      expect(await secureStoreMock.getItemAsync(SET), `${current} ${preset}`).toBeNull();
+    }
+  });
+
+  it('answers the first key request of a new passphrase network with no key, so the host is asked', async () => {
+    await setDbEncryptionMode('passphrase');
+    await setPassphraseCandidate('correct horse');
+    expect(await prepareNewNetwork({ preset: 'custom', nodeName: 'Next', connection: 'wifi' }, 'en')).toEqual({ ok: true });
+    const response = await keyResponse();
+    expect(response.mode).toBe('passphrase');
+    expect(response.key).toBeUndefined();
+    expect(response.newNetwork).toBeDefined();
+  });
+
+  it('still prepares the new network when forgetting the stored passphrase fails', async () => {
+    await setDbEncryptionMode('passphrase');
+    await setPassphraseCandidate('correct horse');
+    failSecureStoreItem('loam-db-encryption-passphrase-candidate', new Error('Keystore busy'));
+    const deleteSpy = vi.spyOn(secureStoreMock, 'deleteItemAsync');
+    try {
+      expect(await prepareNewNetwork({ preset: 'custom', nodeName: 'Next', connection: 'wifi' }, 'en')).toEqual({ ok: true });
+      expect(deleteSpy).toHaveBeenCalledWith('loam-db-encryption-passphrase-candidate');
+    } finally {
+      deleteSpy.mockRestore();
+      clearSecureStoreFailure('loam-db-encryption-passphrase-candidate');
+    }
+    expect((await keyResponse()).newNetwork).toBeDefined();
+  });
+
   it('encrypts a Choose-every-setting network unless the phone already has an encrypted mode', async () => {
     await prepareNewNetwork({ preset: 'custom', nodeName: '', connection: 'wifi' }, 'en');
     expect(await getDbEncryptionMode()).toBe('persistent');

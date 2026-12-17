@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { passphraseEntryProblem, passphraseNeedsConfirmation } from './passphrase-confirm';
+import { passphraseEntryProblem, passphraseNeedsConfirmation, reportCreatesDatabase } from './passphrase-confirm';
 
 describe("the launcher's newDatabase signal", () => {
   const mainJs = readFileSync(join(__dirname, '..', '..', 'nodejs-project-template/main.js'), 'utf8');
@@ -20,6 +20,29 @@ describe("the launcher's newDatabase signal", () => {
       /cfg\.bootError\.code === 'db_encryption_locked'\s*\? \{ newDatabase: keyCreatesDatabase\(\), reason: cfg\.bootError\.reason \}/,
     );
     expect(mainJs).toMatch(/payload\.newDatabase = details\.newDatabase;/);
+  });
+});
+
+describe('reportCreatesDatabase', () => {
+  it('counts a locked report that does not say as one that may create the database', () => {
+    // Review 2026-12-05: the reports main.js sends after a fault (a new network not applied, an unfinished
+    // setup, a reset still finishing) carry no flag, and a "passphrase set" record left from the previous
+    // network then let a new network's passphrase be typed only once.
+    for (const value of [undefined, null, true, 'false', 0, {}]) {
+      expect(reportCreatesDatabase(value), JSON.stringify(value)).toBe(true);
+    }
+    expect(passphraseNeedsConfirmation({ newDatabase: reportCreatesDatabase(undefined), presence: 'present' })).toBe(true);
+  });
+
+  it('takes only an explicit false as an existing database, so an ordinary start asks once', () => {
+    expect(reportCreatesDatabase(false)).toBe(false);
+    expect(passphraseNeedsConfirmation({ newDatabase: reportCreatesDatabase(false), presence: 'present' })).toBe(false);
+  });
+
+  it("is how the host screen reads the launcher's locked report", () => {
+    const screen = readFileSync(join(__dirname, '..', 'app/index.tsx'), 'utf8');
+    expect(screen).toMatch(/setLockedNewDatabase\(reportCreatesDatabase\(payload\.newDatabase\)\);/);
+    expect(screen).not.toMatch(/newDatabase === true/);
   });
 });
 

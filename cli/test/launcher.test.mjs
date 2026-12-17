@@ -30,6 +30,10 @@ export const localOrigin = (host, port) => {
 };
 export async function startEmbeddedServer() {
   seen.keyAtStart = process.env.LOAM_DB_KEY ?? null;
+  // A boot failure with this code, the way the server throws its typed errors.
+  if (process.env.LOAM_TEST_BOOT_ERROR) {
+    throw Object.assign(new Error("server's own English text"), { code: process.env.LOAM_TEST_BOOT_ERROR });
+  }
   return {
     host: {
       status() {
@@ -75,7 +79,7 @@ function runLauncher(env) {
   });
   const line = result.stdout.split("\n").find((entry) => entry.startsWith("REPORT "));
   assert.ok(line, `no report from the stand-in bundle:\n${result.stdout}\n${result.stderr}`);
-  return { ...JSON.parse(line.slice("REPORT ".length)), stdout: result.stdout };
+  return { ...JSON.parse(line.slice("REPORT ".length)), stdout: result.stdout, stderr: result.stderr, status: result.status };
 }
 
 describe("bin/loam.js", () => {
@@ -99,5 +103,17 @@ describe("bin/loam.js", () => {
     assert.deepEqual(seen.localOrigin, { host: "127.0.0.1", port });
     assert.match(seen.stdout, new RegExp(`Open on this device:  http://local\\.test:${port}\\n`));
     assert.match(seen.stdout, new RegExp(`Join from your phone: http://192\\.168\\.1\\.2:${port + 1}\\n`));
+  });
+
+  it("says a full or read-only disk kept the database closed, not that the passphrase was wrong", () => {
+    for (const env of [{}, { LOAM_DB_KEY: "correct horse battery staple" }]) {
+      const seen = runLauncher({ ...env, LOAM_TEST_BOOT_ERROR: "db_storage_unavailable" });
+      assert.equal(seen.status, 1);
+      assert.match(seen.stderr, /LOAM couldn't open the database in .+\. Nothing was changed\./);
+      assert.match(seen.stderr, /The disk may be full or read-only, or another program may be using the folder\./);
+      assert.doesNotMatch(seen.stderr, /passphrase|damaged|encrypted/);
+      // A plain message, never a stack trace.
+      assert.doesNotMatch(seen.stderr, /\n\s+at /);
+    }
   });
 });

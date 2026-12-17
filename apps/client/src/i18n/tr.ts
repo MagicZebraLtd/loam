@@ -493,6 +493,7 @@ export const tr: Translation = {
   "error.assistant_busy": "Asistan meşgul; birazdan tekrar deneyin",
   "error.assistant_destination_changed": "Asistan artık başka bir yerden yanıt veriyor. Nereden olduğuna bakın, sonra yeniden gönderin.",
   "error.internal_error": "Bu LOAM düğümünde bir şeyler ters gitti",
+  "error.storage_unavailable": "Ağı kuran kişinin cihazında yer kalmadı, bu yüzden şu anda hiçbir şey kaydedilemiyor. Ağı kuran kişiye haber verin.",
   "error.channel_posting_disabled": "Kanallara gönderim bu LOAM düğümünde devre dışı",
   "error.channel_create_disabled": "Kanal oluşturma bu LOAM düğümünde devre dışı",
   "error.confirmation_required": "Onay gerekli: { \"confirm\": \"wipe\" } gönderin",

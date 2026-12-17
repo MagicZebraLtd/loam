@@ -174,7 +174,7 @@ export type AppContext = {
   createMessage(
   input: MessageCreateRequest,
   authorId: string,
-): { message?: Message; deletedMessage?: Message; deletedMessageId?: string; error?: string; forbidden?: boolean };
+): { message?: Message; deletedMessage?: Message; deletedMessageId?: string; unchanged?: boolean; error?: string; forbidden?: boolean };
   updateMessage(message: Message, nextBody: string, streaming: boolean): Message;
   loadData(): void;
   attemptRateLimited(attempts: Map<string, { count: number; resetAt: number }>, ip: string): boolean;

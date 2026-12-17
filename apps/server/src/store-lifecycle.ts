@@ -12,7 +12,7 @@ import type { FastifyBaseLogger } from "fastify";
 
 import { reportBootNotice, reportDbKeyMigrated } from "./boot-bridge.js";
 import { sanitizeLegacyFullConfigJson } from "./config.js";
-import { hasPlaintextSqliteHeader, openStore, probeEncryptedDriver, type LoamStore } from "./db.js";
+import { hasPlaintextSqliteHeader, openStore, probeEncryptedDriver, storageFailureReason, type LoamStore } from "./db.js";
 import {
   DbEncryptionDriverMissingError,
   DbEncryptionPlaintextUnconvertedError,
@@ -20,6 +20,7 @@ import {
   DbEphemeralExistingDatabaseError,
   DbEphemeralMarkerUnremovableError,
   DbEphemeralMarkerUnwritableError,
+  DbStorageUnavailableError,
   WipeResumeInProgressError,
 } from "./errors.js";
 import type { AppOptions } from "./types.js";
@@ -1038,6 +1039,27 @@ export function createStoreLifecycle(deps: StoreLifecycleDeps) {
     const keyWasResolved = state.dbKey !== undefined;
 
     /**
+     * Stop here when the open failed because of the storage and not the database: a full or read-only disk,
+     * a file another program has locked, a folder that can't be read (`storageFailureReason`). On a full
+     * disk SQLite can't create the `-wal` and `-shm` files beside a healthy database, and the recovery chain
+     * below would report that as a wrong or lost key and offer to set the database aside. Nothing is wrong
+     * with the key or the file, so no recovery action applies: report the storage's own code and throw. A
+     * start-fresh confirmation consumed in step 0 is not honoured either. Returns for every other failure.
+     */
+    function failIfStorageUnavailable(openError: unknown): void {
+      const reason = storageFailureReason(openError);
+      if (reason === undefined) {
+        return;
+      }
+      const message =
+        `LOAM couldn't open its database: ${reason}. The disk may be full or read-only, or another program ` +
+        "may be using the file. Nothing was changed.";
+      log.error(message);
+      reportBootNotice(message, "db_storage_unavailable");
+      throw new DbStorageUnavailableError(message);
+    }
+
+    /**
      * Stop a failed KEYED open from entering the migration / plaintext-probe / start-fresh recovery chain
      * when that chain can't apply. Throws; returns only when recovery should proceed as before.
      *  - The SQLCipher driver doesn't load: nothing on disk is wrong, so no recovery action (start fresh,
@@ -1075,6 +1097,7 @@ export function createStoreLifecycle(deps: StoreLifecycleDeps) {
 
       if (!dbExistedBeforeOpen) {
         removeStrayNewDb();
+        failIfStorageUnavailable(openError);
         log.error(openError, "Could not create a new encrypted database");
         throw openError;
       }
@@ -1255,17 +1278,27 @@ export function createStoreLifecycle(deps: StoreLifecycleDeps) {
           // open under the current key is this a genuine interrupted rekey → restore. With no key this boot
           // (plaintext — can't probe an encrypted DB) keep the conservative restore.
           let liveOpensUnderCurrentKey = false;
+          // A probe that failed because of the storage (a full disk, a locked file) says nothing about which
+          // key the live database is under. Restoring on it would put the stale snapshot over a database that
+          // may hold everything written since the migration, so both files are left for a later boot.
+          let probeBlockedByStorage = false;
           if (state.dbKey !== undefined && existsSync(dbPath)) {
             try {
               const probe = openLoamStore();
               probe.close();
               liveOpensUnderCurrentKey = true;
-            } catch {
+            } catch (probeError) {
               liveOpensUnderCurrentKey = false;
+              probeBlockedByStorage = storageFailureReason(probeError) !== undefined;
             }
           }
 
-          if (liveOpensUnderCurrentKey) {
+          if (probeBlockedByStorage) {
+            log.warn(
+              "Found a pre-migration DB backup, but the live database could not be probed because the storage " +
+                "is unavailable. Leaving both files as they are.",
+            );
+          } else if (liveOpensUnderCurrentKey) {
             // The owning migration already SUCCEEDED — the leftover backup is stale. Preserve the serving
             // session's live data (do NOT touch `loam.db`/`-wal`/`-shm`); just delete the stale backup and
             // any of its own sidecars/journal.
@@ -1326,6 +1359,8 @@ export function createStoreLifecycle(deps: StoreLifecycleDeps) {
       if (keyWasResolved) {
         failFatallyIfKeyedOpenCannotRecover(openError, dbExistedBeforeOpen);
       }
+      // A full disk or a locked file says nothing about the key: stop before the recovery chain.
+      failIfStorageUnavailable(openError);
       // Fall through — try the legacy-key migration below, then the plaintext probe (step 2), or
       // recovery (step 3).
     }
@@ -1705,10 +1740,66 @@ export function createStoreLifecycle(deps: StoreLifecycleDeps) {
     return false;
   }
 
+  /**
+   * Write an admin's saved settings where the next start of an EPHEMERAL-key node will find them. Such a node's
+   * database is new at every start, and the `config` row every save is stored in goes with it, so without this
+   * a join policy, a retention time, an armed Emergency Reset and its panic token, or a network name saved
+   * from the admin page all came back as config.json's values (or the defaults) at the next start, with
+   * nothing to say so. config.json is the only place that outlives the database, and the next start layers it
+   * over the defaults exactly as this writes it.
+   *
+   * Three things are not taken from `config`:
+   * - `sync.token` and the chat service's `apiKey`, the two plaintext bearer secrets. They are kept only when
+   *   config.json already holds the same value (the operator put it there); one set from the admin page lives
+   *   in the encrypted database alone and is not copied into a plain file, and what depended on it (sync, the
+   *   chat service) is written as off, as `sanitizeConfigForRestart` does, not left on without its secret:
+   *   sync with no token would be open to any peer.
+   * - `llm.onDevice`, when config.json carries it: that block is the launcher's (an admin edit of it has
+   *   already been written through by the caller).
+   *
+   * @returns whether the file was written durably. The caller's save stands either way; a `false` means it
+   *   lasts until the node stops.
+   */
+  function keepConfigForNextStart(config: LoamConfig): boolean {
+    let file: unknown;
+    try {
+      file = JSON.parse(readFileSync(configPath, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        log.error(error, "Could not read config.json to keep the saved settings for the next start");
+        return false;
+      }
+    }
+    const fileSync = (file as { sync?: { token?: unknown } } | undefined)?.sync;
+    const fileLlm = (file as { llm?: { onDevice?: unknown; openai?: { apiKey?: unknown } } } | undefined)?.llm;
+    const { apiKey, apiKeySet: _never, ...openai } = config.llm.openai;
+    void _never;
+    // The loader trims both secrets, so the file's own spelling is trimmed before it is compared: a token the
+    // operator wrote with a space after it is still the token the file held.
+    const fileValue = (value: unknown): string | undefined => (typeof value === "string" ? value.trim() || undefined : undefined);
+    const keepToken = config.sync.token !== undefined && config.sync.token === fileValue(fileSync?.token);
+    const keepKey = apiKey !== undefined && apiKey === fileValue(fileLlm?.openai?.apiKey);
+    const next = {
+      ...config,
+      sync: {
+        ...config.sync,
+        token: keepToken ? config.sync.token : undefined,
+        enabled: config.sync.token !== undefined && !keepToken ? false : config.sync.enabled,
+      },
+      llm: {
+        ...config.llm,
+        onDevice: fileLlm?.onDevice !== undefined ? fileLlm.onDevice : config.llm.onDevice,
+        openai: { ...openai, ...(keepKey ? { apiKey } : {}), enabled: apiKey !== undefined && !keepKey ? false : openai.enabled },
+      },
+    };
+    return durableWriteFileSync(configPath, JSON.stringify(next, null, 2));
+  }
+
   return {
     state,
     wipeRestartHook,
     persistConfigForRestart,
+    keepConfigForNextStart,
     dbPath,
     ephemeralDbKey,
     openLoamStore,

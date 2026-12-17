@@ -267,3 +267,85 @@ describe("a send retried with the same clientMessageId", () => {
     }
   });
 });
+
+describe("a reaction that says which way its sender wants it", () => {
+  const reactionsOn = (app: LoamApp, targetId: string) =>
+    app.store.loadMessages().filter((message) => message.type === "reaction" && message.targetMessageId === targetId);
+
+  async function seededPost(): Promise<{ app: LoamApp; alice: { cookie: string }; postId: string; events: Awaited<ReturnType<typeof watchSocket>> }> {
+    const app = await makeApp();
+    const alice = await newSession(app);
+    const events = await watchSocket(app, alice.cookie);
+    const created = await post(app, alice.cookie, { type: "channelPost", channelId: "general", body: "react to me" });
+    return { app, alice, postId: (created.json() as { message: { id: string } }).message.id, events };
+  }
+
+  it("keeps a reaction whose add is retried after a lost answer: one reaction, one broadcast", async () => {
+    const { app, alice, postId, events } = await seededPost();
+    const add = { type: "reaction", targetMessageId: postId, reaction: "👍", on: true };
+
+    const first = await post(app, alice.cookie, add);
+    expect(first.statusCode).toBe(201);
+    const reaction = (first.json() as { message: { id: string } }).message;
+    // The answer never arrived, so the person taps again.
+    const again = await post(app, alice.cookie, add);
+    expect(again.statusCode).toBe(200);
+    expect((again.json() as { message: { id: string } }).message.id).toBe(reaction.id);
+
+    await fence(app, alice.cookie, events);
+    expect(reactionsOn(app, postId).map((message) => message.id)).toEqual([reaction.id]);
+    expect(events.filter((event) => event.message?.id === reaction.id).map((event) => event.type)).toEqual(["messageCreated"]);
+  });
+
+  it("leaves a reaction removed when its removal is retried: nothing comes back, one broadcast", async () => {
+    const { app, alice, postId, events } = await seededPost();
+    const reaction = ((await post(app, alice.cookie, { type: "reaction", targetMessageId: postId, reaction: "👍", on: true })).json() as { message: { id: string } })
+      .message;
+    const remove = { type: "reaction", targetMessageId: postId, reaction: "👍", on: false };
+
+    const first = await post(app, alice.cookie, remove);
+    expect(first.statusCode).toBe(200);
+    expect((first.json() as { deletedMessageId?: string }).deletedMessageId).toBe(reaction.id);
+    const again = await post(app, alice.cookie, remove);
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual({ unchanged: true });
+
+    await fence(app, alice.cookie, events);
+    expect(reactionsOn(app, postId)).toEqual([]);
+    expect(events.filter((event) => event.type === "messageDeleted")).toHaveLength(1);
+  });
+
+  it("stores nothing for a removal of a reaction that was never there", async () => {
+    const { app, alice, postId } = await seededPost();
+    const response = await post(app, alice.cookie, { type: "reaction", targetMessageId: postId, reaction: "🎉", on: false });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ unchanged: true });
+    expect(reactionsOn(app, postId)).toEqual([]);
+  });
+
+  it("still flips for a client that doesn't say (one from before 0.8.1)", async () => {
+    const { app, alice, postId } = await seededPost();
+    const tap = { type: "reaction", targetMessageId: postId, reaction: "👍" };
+
+    expect((await post(app, alice.cookie, tap)).statusCode).toBe(201);
+    expect(reactionsOn(app, postId)).toHaveLength(1);
+    const second = await post(app, alice.cookie, tap);
+    expect((second.json() as { deletedMessageId?: string }).deletedMessageId).toBeDefined();
+    expect(reactionsOn(app, postId)).toEqual([]);
+  });
+
+  it("answers a target the sender can't see the same way whatever it asks for", async () => {
+    const app = await makeApp();
+    const alice = await newSession(app);
+    const bob = await newSession(app);
+    const carol = await newSession(app);
+    const dm = await post(app, alice.cookie, { type: "dm", recipientUserId: bob.userId, body: "between us" });
+    const dmId = (dm.json() as { message: { id: string } }).message.id;
+
+    for (const on of [true, false]) {
+      const response = await post(app, carol.cookie, { type: "reaction", targetMessageId: dmId, reaction: "👍", on });
+      expect(response.statusCode).toBe(400);
+      expect((response.json() as { error: string }).error).toBe("Target message does not exist");
+    }
+  });
+});

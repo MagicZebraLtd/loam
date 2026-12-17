@@ -1,5 +1,6 @@
 import { createTransportIdentity, openTransport, sealTransport, transportServerAccept } from "@loam/crypto";
 import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -9,17 +10,21 @@ import {
   subscribeImageCacheCleared,
   encryptedFetch,
   encryptedImageUrl,
+  bindSessionForTests,
   ensureSession,
   fingerprint,
   getCachedHostPublicKey,
   getHostKeyMismatch,
+  getImageTransportMode,
   getPendingHostKeyChange,
   getSession,
   inviteQrHostKey,
   isHostKeyPinBroken,
+  reestablishSession,
   rejectPendingHostKey,
   releaseImageUrl,
   resetTransportStateForTests,
+  resumeIdentity,
   retainImageUrl,
   TransportNeedsQrError,
   UnsealedResponseError,
@@ -113,6 +118,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     );
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     const failure = await encryptedFetch("GET", "/api/mesh/identity").catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(UnsealedResponseError);
     expect((failure as UnsealedResponseError).status).toBe(200);
@@ -124,6 +130,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     vi.stubGlobal("fetch", tunnelNode(host, () => new Response(JSON.stringify({ error: "restarting" }), { status: 503 })));
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     await expect(encryptedFetch("POST", "/api/messages", { body: "hi" })).rejects.toThrow(/restarting/);
   });
 
@@ -134,6 +141,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     vi.stubGlobal("fetch", node);
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     await expect(encryptedFetch("POST", "/api/messages", { body: "hi" })).rejects.toBeInstanceOf(UnsealedResponseError);
     expect(node.mock.calls.filter(([url]) => url === "/api/transport/tunnel")).toHaveLength(1);
   });
@@ -145,6 +153,7 @@ describe("a pinned (tunnel) client never accepts an unsealed reply (finding #2)"
     vi.stubGlobal("fetch", node);
 
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     const response = await encryptedFetch("GET", "/api/channels");
     expect(await response.json()).toEqual({ ok: true });
     expect(node.mock.calls.filter(([url]) => url === "/api/transport/handshake")).toHaveLength(2);
@@ -195,10 +204,12 @@ describe("a #k= link never silently replaces an existing pin (finding #3)", () =
     localStorage.setItem(PIN_KEY(), real.publicKey);
     vi.stubGlobal("fetch", handshakeOnly(real));
     await ensureSession("optional", real.publicKey);
+    bindSessionForTests();
     const original = getSession();
 
     window.location.hash = `#k=${posted.publicKey}`;
     await ensureSession("optional", real.publicKey); // a resync pass on this load
+    bindSessionForTests();
     expect(getSession()).toBe(original);
     expect(getPendingHostKeyChange()).toBeUndefined();
     expect(acceptPendingHostKey()).toBe(false);
@@ -282,6 +293,7 @@ describe("a #k= link never silently replaces an existing pin (finding #3)", () =
     localStorage.setItem(PIN_KEY(), old.publicKey);
     vi.stubGlobal("fetch", handshakeOnly(old));
     await ensureSession("optional", old.publicKey);
+    bindSessionForTests();
     expect(getSession()?.hostPublicKey).toBe(old.publicKey);
 
     // The node restarts with a new key: the next request's re-handshake contradicts the pin.
@@ -303,6 +315,7 @@ describe("a #k= link never silently replaces an existing pin (finding #3)", () =
     expect(getCachedHostPublicKey()).toBe(rotated.publicKey);
     vi.stubGlobal("fetch", handshakeOnly(rotated));
     await ensureSession("optional", rotated.publicKey);
+    bindSessionForTests();
     expect(getSession()?.hostPublicKey).toBe(rotated.publicKey);
   });
 
@@ -473,6 +486,7 @@ describe("the tunnelled-image URL cache never revokes a URL still on screen (fin
     const create = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/${(counter += 1)}`);
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
 
     retainImageUrl("/img/0"); // on screen
     const held = await encryptedImageUrl("/img/0");
@@ -503,6 +517,7 @@ describe("clearing the image cache while images are mounted (review 2026-09-25 #
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/${(counter += 1)}`);
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     await ensureSession("required", host.publicKey);
+    bindSessionForTests();
     return { revoke };
   }
 
@@ -556,8 +571,118 @@ describe("clearing the image cache while images are mounted (review 2026-09-25 #
       expect(fetch).not.toHaveBeenCalled();
 
       await ensureSession("optional", host.publicKey);
+      bindSessionForTests();
       await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/pinned"));
       expect(fetch.mock.calls.every(([url]) => !String(url).endsWith("/img/a"))).toBe(true);
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+  });
+
+  it("a mounted image shows nothing while the session is unbound and loads once the resume binds it", async () => {
+    const host = createTransportIdentity();
+    window.location.hash = `#k=${host.publicKey}`;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const fetch = vi.fn(tunnelNode(host, () => ({ status: 200, json: {} })));
+    vi.stubGlobal("fetch", fetch);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test/bound");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    function Img() {
+      return h("img", { src: useEncryptedImage("/img/a") });
+    }
+    const tunnelCalls = (): number => fetch.mock.calls.filter(([url]) => String(url) === "/api/transport/tunnel").length;
+    try {
+      await ensureSession("optional", host.publicKey);
+      // `act` runs the hook's effect now, so the image is asked for while the session is still unbound.
+      await act(async () => {
+        render(h(Img, null), container);
+        for (let i = 0; i < 10; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      });
+      // Unbound: no request runs, so the image waits rather than resolving to nothing for good.
+      expect(container.querySelector("img")?.hasAttribute("src")).toBe(false);
+      expect(tunnelCalls()).toBe(0);
+
+      await resumeIdentity();
+      await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/bound"));
+      expect(tunnelCalls()).toBe(1);
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+  });
+
+  it("an image mounted during a reconnect that fails loads once a later reconnect binds the session", async () => {
+    const host = createTransportIdentity();
+    window.location.hash = `#k=${host.publicKey}`;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const node = tunnelNode(host, () => ({ status: 200, json: {} }));
+    // How the next resume goes: answered by the node, refused at the edge of range, or held until released.
+    let resume: "ok" | "fail" | "hold" = "ok";
+    let releaseHeld: ((error: Error) => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url === "/api/session/resume" && resume === "fail") {
+          throw new TypeError("Failed to fetch");
+        }
+        if (url === "/api/session/resume" && resume === "hold") {
+          return new Promise<Response>((_resolve, reject) => {
+            releaseHeld = reject;
+          });
+        }
+        return node(url, init);
+      }),
+    );
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test/rebound");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    function Img() {
+      return h("img", { src: useEncryptedImage("/img/a") });
+    }
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    try {
+      await ensureSession("optional", host.publicKey);
+      await resumeIdentity();
+
+      // A reconnect whose resume fails leaves the session unbound.
+      resume = "fail";
+      expect(await reestablishSession()).toBe(false);
+      expect(getImageTransportMode()).toBe("pending");
+
+      // A second reconnect is binding a session when the image mounts, so it reads the tunnel as ready.
+      resume = "hold";
+      const second = reestablishSession();
+      await vi.waitFor(() => expect(releaseHeld).toBeDefined());
+      expect(getImageTransportMode()).toBe("tunnel");
+      await act(async () => {
+        render(h(Img, null), container);
+        await flush();
+      });
+
+      // That resume fails too: the image's request resolves to nothing.
+      await act(async () => {
+        releaseHeld!(new TypeError("Failed to fetch"));
+        expect(await second).toBe(false);
+        await flush();
+      });
+      expect(getImageTransportMode()).toBe("pending");
+      expect(container.querySelector("img")?.hasAttribute("src")).toBe(false);
+
+      // A third reconnect binds the session, and the same mounted image loads without a remount.
+      resume = "ok";
+      await act(async () => {
+        expect(await reestablishSession()).toBe(true);
+        await flush();
+      });
+      await vi.waitFor(() => expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:test/rebound"));
     } finally {
       render(null, container);
       container.remove();

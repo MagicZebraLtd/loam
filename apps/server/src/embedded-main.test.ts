@@ -379,6 +379,30 @@ describe("bootEmbeddedServer is re-entrant-safe", () => {
     expect(exitSpy).not.toHaveBeenCalled();
     expect(reports.some((report) => report.code === "boot_failed")).toBe(false);
   });
+
+  it("db_storage_unavailable keeps its own code, and a retry after space is freed boots", async () => {
+    const reports = installFakeBridge();
+    const mod = await import("./embedded-main.js");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    reports.length = 0;
+    exitSpy.mockClear();
+
+    // store-lifecycle.ts reports the code itself before it throws; a second report as boot_failed would
+    // replace the text that tells the host to free some space.
+    await mod.bootEmbeddedServer(async () => {
+      throw Object.assign(new Error("LOAM couldn't open its database: SQLITE_CANTOPEN"), { code: "db_storage_unavailable" });
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(reports.some((report) => report.code === "boot_failed")).toBe(false);
+
+    // The host frees some space and taps Retry: the same process boots again.
+    let attempts = 0;
+    await mod.bootEmbeddedServer(async () => {
+      attempts += 1;
+      return { emergencyReset: async () => ({ complete: true, keyClearRequested: false, journaled: false }) } as unknown as LoamApp;
+    });
+    expect(attempts).toBe(1);
+  });
 });
 
 describe("boot-ready is reported directly to RN, independent of main.js's own readiness poll", () => {

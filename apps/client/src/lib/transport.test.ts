@@ -9,6 +9,7 @@ import {
   clearStoredIdentityToken,
   encryptedFetch,
   encryptedImageUrl,
+  bindSessionForTests,
   ensureSession,
   fingerprint,
   getCachedHostPublicKey,
@@ -799,6 +800,7 @@ describe("transport", () => {
       vi.stubGlobal("fetch", fetchMock);
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       // A sensitive query string — the whole point of the tunnel is that `q=secret` never appears.
       const res = await encryptedFetch("GET", "/api/search?q=secret");
 
@@ -836,6 +838,7 @@ describe("transport", () => {
       vi.stubGlobal("fetch", fetchMock);
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       const res = await encryptedFetch("POST", "/api/messages", { type: "channelPost", channelId: "general", body: "hi" });
 
       // Method, path AND body all rode inside the sealed envelope — none on the wire path.
@@ -880,6 +883,7 @@ describe("transport", () => {
       );
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       const res = await encryptedFetch("GET", "/api/whatever");
       expect(res.status).toBe(400); // no throw; readable error Response
       expect(await res.json()).toEqual({ error: { message: "Invalid tunnel target" } });
@@ -898,6 +902,7 @@ describe("transport", () => {
       );
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       await encryptedFetch("GET", "/api/channels");
       await encryptedFetch("POST", "/api/messages", { body: "hi" });
       expect(envelopes).toEqual([2, 2]);
@@ -911,6 +916,7 @@ describe("transport", () => {
       vi.stubGlobal("fetch", node);
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       const res = await encryptedFetch("GET", "/api/channels");
       expect(res.status).toBe(401);
       expect(await res.json()).toEqual(refusal);
@@ -936,6 +942,7 @@ describe("transport", () => {
       );
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       const res = await encryptedFetch("POST", "/api/messages", { body: "hi" });
       expect(res.status).toBe(429);
       expect(await res.json()).toEqual(refusal);
@@ -958,6 +965,7 @@ describe("transport", () => {
       );
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       expect((await encryptedFetch("POST", "/api/messages", { body: "first" })).status).toBe(403);
       await expect(encryptedFetch("POST", "/api/messages", { body: "second" })).rejects.toThrow("Transport session expired");
     });
@@ -977,6 +985,7 @@ describe("transport", () => {
       );
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       await expect(encryptedFetch("POST", "/api/messages", { body: "hi" })).rejects.toThrow("Transport session expired");
     });
 
@@ -986,6 +995,7 @@ describe("transport", () => {
       vi.stubGlobal("fetch", tunnelNode(host, (envelope, key) => tunnelDescriptorReply(key, envelope, { status: 204, bodyB64: "" })));
 
       await ensureSession("required", host.publicKey);
+      bindSessionForTests();
       const res = await encryptedFetch("DELETE", "/api/channels/general/join-requests/user.ada");
       expect(res.status).toBe(204);
       expect(await res.text()).toBe("");
@@ -2241,6 +2251,7 @@ describe("review fixes 2026-09-04 (client transport) — round 2: a broken pin f
     );
 
     await ensureSession("optional", real.publicKey);
+    bindSessionForTests();
     const original = getSession();
     expect(original?.hostPublicKey).toBe(real.publicKey);
 

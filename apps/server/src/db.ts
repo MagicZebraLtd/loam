@@ -687,6 +687,87 @@ export function hasPlaintextSqliteHeader(path: string): boolean {
 }
 
 /**
+ * SQLite primary result codes that mean the file could not be opened, read or written at all, whatever is in
+ * it. A wrong key and a damaged file are SQLITE_NOTADB (26) and SQLITE_CORRUPT (11), which are not here.
+ */
+const STORAGE_FAILURE_SQLITE_CODES: ReadonlyMap<number, string> = new Map([
+  [3, "SQLITE_PERM"],
+  [5, "SQLITE_BUSY"],
+  [6, "SQLITE_LOCKED"],
+  [7, "SQLITE_NOMEM"],
+  [8, "SQLITE_READONLY"],
+  [10, "SQLITE_IOERR"],
+  [13, "SQLITE_FULL"],
+  [14, "SQLITE_CANTOPEN"],
+]);
+
+/** The same thing from the operating system, for the file calls the open path makes itself. */
+const STORAGE_FAILURE_OS_CODES: ReadonlySet<string> = new Set([
+  "ENOSPC",
+  "EDQUOT",
+  "EROFS",
+  "EACCES",
+  "EPERM",
+  "EIO",
+  "EMFILE",
+  "ENFILE",
+  "EBUSY",
+]);
+
+/**
+ * Whether a failed database open is the storage's fault and not the key's or the file's: a full or read-only
+ * disk, a file another program has locked, a folder that can't be read. On a full disk SQLite can't create
+ * the `-wal` and `-shm` files beside a healthy database and answers "unable to open database file", which the
+ * boot path must not report as a wrong or lost key.
+ *
+ * Reads both drivers' error shapes: `node:sqlite` sets `code: "ERR_SQLITE_ERROR"` with the numeric result
+ * code in `errcode` (the primary code is its low byte); better-sqlite3 sets `code` to the name, with a suffix
+ * for an extended code (`SQLITE_IOERR_WRITE`).
+ *
+ * @returns a short reason for the log (the code and the driver's own text, which never holds a key), or
+ *   undefined when the failure is anything else
+ */
+export function storageFailureReason(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) {
+    return undefined;
+  }
+  const { code, errcode, message } = error as { code?: unknown; errcode?: unknown; message?: unknown };
+  const text = typeof message === "string" && message ? message : "no detail";
+
+  if (code === "ERR_SQLITE_ERROR" && typeof errcode === "number") {
+    const name = STORAGE_FAILURE_SQLITE_CODES.get(errcode & 0xff);
+    return name ? `${name}: ${text}` : undefined;
+  }
+  if (typeof code !== "string") {
+    return undefined;
+  }
+  for (const name of STORAGE_FAILURE_SQLITE_CODES.values()) {
+    if (code === name || code.startsWith(`${name}_`)) {
+      return `${code}: ${text}`;
+    }
+  }
+  // Node's own text for a file error already starts with the code.
+  return STORAGE_FAILURE_OS_CODES.has(code) ? text : undefined;
+}
+
+/**
+ * Whether a failed write says the storage is FULL, and nothing else: SQLite's FULL (13) from either driver,
+ * or the operating system's ENOSPC or EDQUOT. Narrower than {@link storageFailureReason} on purpose. This
+ * one words an answer to a member ("the host's device is out of storage"), and a locked or read-only file
+ * is a different fault that sentence would misreport.
+ */
+export function storageIsFull(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const { code, errcode } = error as { code?: unknown; errcode?: unknown };
+  if (code === "ERR_SQLITE_ERROR") {
+    return typeof errcode === "number" && (errcode & 0xff) === 13;
+  }
+  return code === "SQLITE_FULL" || (typeof code === "string" && code.startsWith("SQLITE_FULL_")) || code === "ENOSPC" || code === "EDQUOT";
+}
+
+/**
  * Load the SQLCipher driver and open (then close) a throwaway in-memory database, the same check the
  * Android launcher runs before an encrypted boot. `require` alone only loads the JS wrapper; the native
  * addon is dlopen'd by the first `new Database()`, so a missing or wrong-ABI binary only shows up there.
@@ -1352,7 +1433,13 @@ function buildStore(db: SqliteConnection, pragma?: (source: string) => unknown):
         db.exec("COMMIT");
         return result;
       } catch (error) {
-        db.exec("ROLLBACK");
+        // SQLite has already rolled the transaction back for some failures (a full disk is one), and ROLLBACK
+        // then throws "no transaction is active". That must not replace the error that says what went wrong.
+        try {
+          db.exec("ROLLBACK");
+        } catch {
+          // Nothing left to roll back.
+        }
         throw error;
       }
     },

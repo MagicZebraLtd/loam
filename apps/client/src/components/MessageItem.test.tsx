@@ -182,7 +182,7 @@ describe("MessageItem", () => {
 
     sheet.querySelector<HTMLButtonElement>(".sheet-reaction")!.click();
     await tick();
-    expect(onReact).toHaveBeenCalledWith("msg.1", "👍");
+    expect(onReact).toHaveBeenCalledWith("msg.1", "👍", true);
     expect(host.querySelector(".message-sheet")).toBeNull();
   });
 
@@ -269,8 +269,14 @@ describe("MessageItem", () => {
       ["🎉 1", "false"],
     ]);
     chips[0]!.click();
+    chips[1]!.click();
     await tick();
-    expect(onReact).toHaveBeenCalledWith("msg.1", "👍");
+    // Each tap says which way it goes (take my own away, add one I only see from others), so a request
+    // retried after a lost answer can't flip the reaction back on the node.
+    expect(onReact.mock.calls).toEqual([
+      ["msg.1", "👍", false],
+      ["msg.1", "🎉", true],
+    ]);
   });
 
   it("hides reactions, reply and edit in a read-only (archived) channel", () => {
@@ -342,7 +348,7 @@ describe("MessageItem", () => {
     quick.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await tick();
 
-    expect(onReact).toHaveBeenCalledWith("msg.1", quick.textContent?.trim());
+    expect(onReact).toHaveBeenCalledWith("msg.1", quick.textContent?.trim(), true);
   });
 
   it("opens the full reaction grid from the toolbar's ⋮ button, which is the only other button there", async () => {
@@ -442,7 +448,7 @@ describe("MessageItem", () => {
     expect(onReact).not.toHaveBeenCalled();
 
     await type(input, "lol 🦔");
-    expect(onReact).toHaveBeenCalledWith("msg.1", "🦔");
+    expect(onReact).toHaveBeenCalledWith("msg.1", "🦔", true);
     expect(host.querySelector(".message-sheet")).toBeNull();
 
     // Next time the pick sits right after the "+" tile, one tap away.

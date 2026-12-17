@@ -494,6 +494,7 @@ export const prs: Translation = {
   "error.assistant_busy": "دستیار مصروف است؛ کمی بعد دوباره کوشش کنید",
   "error.assistant_destination_changed": "دستیار اکنون از جای دیگری جواب می‌دهد. ببینید از کجا، بعد دوباره بفرستید.",
   "error.internal_error": "در این گره LOAM مشکلی پیش آمد",
+  "error.storage_unavailable": "فضای ذخیره‌سازی دستگاه میزبان پر شده است، بنابراین فعلاً چیزی ذخیره شده نمی‌تواند. به میزبان اطلاع دهید.",
   "error.channel_posting_disabled": "نوشتن در چینل‌ها روی این گرهِ LOAM غیرفعال است",
   "error.channel_create_disabled": "ساخت چینل روی این گرهِ LOAM غیرفعال است",
   "error.confirmation_required": "تأیید ضرور است: { \"confirm\": \"wipe\" } را روان کنید",

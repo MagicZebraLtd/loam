@@ -72,6 +72,8 @@ export const DESKTOP_ERROR_CODES = [
   "db_encryption_locked",
   /** The database is unreadable and no recovery applied. */
   "db_unreadable",
+  /** The database couldn't be opened because the disk is full or read-only, or another program holds the file. */
+  "storage_unavailable",
   /** The OS keychain isn't available, so a persistent key can't be kept safely. */
   "keychain_unavailable",
   /** The packaged web client is missing (a broken install). */

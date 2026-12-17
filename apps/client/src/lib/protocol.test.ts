@@ -241,6 +241,14 @@ describe("parseMessageResponse", () => {
     expect(parseMessageResponse({ deletedMessageId: "react_1" })).toEqual({ deletedMessageId: "react_1" });
   });
 
+  it("parses the answer for a reaction that was already as asked", () => {
+    expect(parseMessageResponse({ unchanged: true })).toEqual({ unchanged: true });
+    expect(parseMessageResponse({ message, unchanged: true })).toEqual({ message, unchanged: true });
+    // Only `true` counts: anything else is not this answer.
+    expect(parseMessageResponse({ unchanged: false })).toBeUndefined();
+    expect(parseMessageResponse({ unchanged: "yes" })).toBeUndefined();
+  });
+
   it("rejects an invalid message and a non-string deletedMessageId", () => {
     expect(parseMessageResponse({ message: { id: "x" } })).toBeUndefined();
     expect(parseMessageResponse({ deletedMessageId: 7 })).toBeUndefined();

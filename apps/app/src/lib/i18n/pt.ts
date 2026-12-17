@@ -218,6 +218,7 @@ export const pt: Partial<AppCatalog> = {
   "boot.startFailedTitle": "O anfitrião não conseguiu iniciar",
   "boot.portInUseTitle": "Outro app está usando a porta do LOAM",
   "boot.portInUseBody": "O LOAM precisa da porta de rede 3000 deste celular, e outro app já está usando essa porta. Feche esse app ou reinicie o celular e toque em Tentar novamente.",
+  "boot.storageBody": "O LOAM não conseguiu abrir o banco de dados. O armazenamento deste celular pode estar cheio. Libere espaço e tente novamente. Nada foi apagado.",
   "boot.notReady": "O servidor integrado não ficou pronto.",
   "boot.closeReopen": "Feche e abra o app de novo para tentar novamente.",
   "notify.title": "Permitir notificações?",

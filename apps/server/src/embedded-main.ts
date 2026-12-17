@@ -92,6 +92,10 @@ more; see `runBootAttempt`):
  *                                          launcher's probe normally catches this first). store-lifecycle.ts already
  *                                          reported the code; a second report would replace it with `boot_failed`
  *                                          and hide the "start without encryption" recovery.
+ *  - `db_storage_unavailable`:            the database could not be opened because of the storage (a full or
+ *                                          read-only disk, a locked file). store-lifecycle.ts already reported
+ *                                          the code; a second report would replace it with `boot_failed` and
+ *                                          lose the text that tells the host to free some space.
  * Every other failure is reported as `boot_failed` (or `port_in_use`) and the process stays up to show it.
  */
 const STAY_ALIVE_BOOT_ERROR_CODES = new Set<string>([
@@ -99,6 +103,7 @@ const STAY_ALIVE_BOOT_ERROR_CODES = new Set<string>([
   "db_encryption_plaintext_unconverted",
   "db_encryption_wipe_resume",
   "db_encryption_driver_missing",
+  "db_storage_unavailable",
 ]);
 
 /**

@@ -507,6 +507,7 @@ export const ar: Translation = {
   "error.assistant_busy": "المساعد مشغول؛ حاول مرة أخرى بعد قليل",
   "error.assistant_destination_changed": "صار المساعد يجيب من مكان آخر. تحقّق من المكان، ثم أرسل مجددًا.",
   "error.internal_error": "حدث خطأ ما على عقدة LOAM هذه",
+  "error.storage_unavailable": "نفدت مساحة التخزين على جهاز المضيف، لذا لا يمكن حفظ أي شيء الآن. أخبر المضيف.",
   "error.channel_posting_disabled": "النشر في القنوات معطّل على عقدة LOAM هذه",
   "error.channel_create_disabled": "إنشاء القنوات معطّل على عقدة LOAM هذه",
   "error.confirmation_required": "التأكيد مطلوب: أرسل { \"confirm\": \"wipe\" }",

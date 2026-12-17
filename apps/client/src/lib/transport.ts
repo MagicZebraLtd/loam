@@ -703,6 +703,26 @@ function timeLimitedSignal(outer: AbortSignal | undefined, timeoutMs: number): {
   };
 }
 
+/**
+ * `shared`, unless `signal` aborts first: then the abort's reason, as `fetch` would have rejected for that
+ * signal (an `AbortError` for a plain `abort()`). Only this caller stops waiting; `shared` runs on, so the
+ * other waiters and the reconnect that owns it still get its result. Without a signal it is `shared` as is.
+ */
+function untilAborted<T>(shared: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) {
+    return shared;
+  }
+  const abortReason = (): unknown => signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  if (signal.aborted) {
+    return Promise.reject(abortReason());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(abortReason());
+    signal.addEventListener("abort", onAbort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /** A session request's JSON body, or undefined when it isn't JSON. A read the time limit cut short, or one the
  * network dropped, fails as itself, so the caller sees the node out of reach, not a bad answer. */
 function sessionReplyBody(response: Response): Promise<unknown> {
@@ -999,6 +1019,11 @@ async function reHandshake(): Promise<boolean> {
     return await reHandshakeInFlight;
   } finally {
     reHandshakeInFlight = undefined;
+    // Images count the tunnel as ready while this runs; one that leaves the session unbound makes them wait.
+    // Told every time, even when the mode ends where it began: an image that mounted mid-run read "tunnel",
+    // and unless it now reads "pending" a later bind looks like no change to it and it stays blank. A
+    // subscriber whose reading is unchanged doesn't re-render.
+    notifyImageTransportChanged();
   }
 }
 
@@ -1190,7 +1215,14 @@ async function resumeAttempt(
   if (typeof result.token === "string" && stillActive) {
     storeIdentityToken(result.token, active.hostPublicKey);
   }
+  const newlyBound = !active.bound;
   active.bound = true;
+  // An image asked for between the handshake and this resume was refused (no request runs on an unbound
+  // session), and a mounted image only tries again when told the transport changed. A slow resume at the edge
+  // of range would otherwise leave every avatar and picture on screen blank until it remounted.
+  if (newlyBound && stillActive) {
+    notifyImageTransportChanged();
+  }
   return { currentUser: result.currentUser };
 }
 
@@ -1309,6 +1341,21 @@ async function attemptFetch(
   // through the opaque tunnel so the real path + query — e.g. a search term, or which channel is being
   // read — never appear on the wire. `optional` keeps the lighter per-route body sealing below.
   if (lastParams?.mode === "required") {
+    // A session not yet tied to this member's identity carries no request. A reconnect's handshake can land
+    // while its resume is still out, or has failed at the edge of range, and that leaves the module session
+    // one the node knows as nobody. On an `optional` node the tunnel then answered on behalf of a person
+    // minted for that one request (or, with a cookie left from a typed-address visit, of that other person):
+    // an empty DM history came back sealed and bound to the request, so it was trusted and written over this
+    // member's copy. Wait for a reconnect that is binding a session right now; never start one from here (the
+    // socket loop and the boot pass own that, and a second handshake would orphan the session they are
+    // binding). Otherwise fail like a missing session, which callers show as out of reach. A reconnect can take
+    // about 30 s, so a caller whose own signal aborts first stops waiting then, as its fetch would have.
+    if (!active.bound) {
+      if (!retried && reHandshakeInFlight && (await untilAborted(reHandshakeInFlight, init.signal))) {
+        return attemptFetch(method, path, body, init, true);
+      }
+      throw requiredSessionMissing();
+    }
     return tunnelFetch(active, method, path, body, init, retried);
   }
 
@@ -1547,9 +1594,12 @@ export function isTunnelActive(): boolean {
   return !!session && lastParams?.mode === "required";
 }
 
-/** A QR pin requires a tunnel even before a handshake finishes on an Optional node. */
+/** A QR pin requires a tunnel even before a handshake finishes on an Optional node. The tunnel counts as
+ * ready only on a bound session, or while a reconnect is binding one (a request then waits for it): no
+ * request runs on an unbound session, so an image asked for there would resolve to nothing, and only a
+ * change in this answer makes a mounted image ask again. */
 export function getImageTransportMode(): "direct" | "pending" | "tunnel" {
-  if (isTunnelActive() && sessionQrVerified && !isHostKeyPinBroken()) return "tunnel";
+  if (isTunnelActive() && sessionQrVerified && !isHostKeyPinBroken() && (session?.bound || reHandshakeInFlight)) return "tunnel";
   return plaintextRefused() ? "pending" : "direct";
 }
 
@@ -1747,6 +1797,13 @@ export function wsUrl(base: string): string {
     wsSocket = { sealed: false, gap: false };
     return base;
   }
+  // Nor a socket on a session not yet tied to this member (see `attemptFetch`): with a cookie left from a
+  // typed-address visit the node would admit it as that other person, "live" and deaf to this member's own
+  // messages. The caller stays offline and its next attempt re-establishes the session first.
+  if (lastParams?.mode === "required" && !session.bound) {
+    wsSocket = { sealed: false, gap: false };
+    throw requiredSessionMissing();
+  }
   const clientNonce = newClientNonce();
   wsSocket = { sealed: true, clientNonce, gap: false };
   return `${base}${base.includes("?") ? "&" : "?"}enc=${encodeURIComponent(session.sessionId)}&cn=${clientNonce}`;
@@ -1909,8 +1966,10 @@ export async function logoutSecureIdentity(init: EncryptedFetchInit = {}): Promi
     // Best effort — the local clear below still runs (the network is the threat model).
   } finally {
     clearStoredIdentityToken();
-    if (session) {
+    if (session?.bound) {
       session.bound = false;
+      // Mounted images must hear the tunnel is gone, or the next bind would look like no change to them.
+      notifyImageTransportChanged();
     }
   }
   return revoked;
@@ -1969,6 +2028,17 @@ export async function wipeServerCredentials(timeoutMs: number): Promise<void> {
     wipeTokenSnapshot = undefined;
     wipeServerUrlSnapshot = undefined;
     wipeHostKeySnapshot = undefined;
+  }
+}
+
+/**
+ * Test-only: mark the live session as having resumed, for a test of what a bound session then does whose
+ * fake node has no resume route. Never called from app code, where only a sealed resume binds a session.
+ */
+export function bindSessionForTests(): void {
+  if (session && !session.bound) {
+    session.bound = true;
+    notifyImageTransportChanged();
   }
 }
 

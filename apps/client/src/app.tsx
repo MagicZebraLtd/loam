@@ -50,6 +50,7 @@ import {
   messageCacheOverflow,
   messageConversationKey,
   newestMessageTimestamp,
+  ownReactionIds,
   reconcileConversationSnapshot,
   staleConversationMessageIds,
   type LiveChanges,
@@ -67,13 +68,14 @@ import {
   putRecords,
 } from "./lib/local-store";
 import { clearRecentReactions } from "./lib/reactions";
-import { clearDrafts } from "./lib/drafts";
+import { clearDrafts, clearDraftsForChannel } from "./lib/drafts";
 import { requestErrorText } from "./lib/request-errors";
 import { clearAssistantAcks } from "./lib/assistant-ack";
 import { isAssistantDestinationChanged, withAssistantDestination } from "./lib/assistant-destination";
 import {
   cachedRetentionTtl,
   expiredMessageIds,
+  nodeClockReported,
   nodeNow,
   noteNodeClock,
   persistRetentionTtl,
@@ -182,6 +184,10 @@ const IDENTITY_GATE_MAX_MS = 1_500;
 const TOAST_DISMISS_MS = 4_000;
 // How long a socket the node admitted must stay open before the reconnect backoff starts again from one second.
 const HEALTHY_SOCKET_MS = 5_000;
+// How long a new socket may wait for the node's first heartbeat (its admission) before it is given up and
+// reconnected. A link that dies between the upgrade and that first ping may never fire `close`, since the
+// client sends nothing on the socket, and the liveness watchdog only arms on that ping.
+const ADMISSION_TIMEOUT_MS = 15_000;
 // Single `sync`-store record holding the per-conversation last-read timestamps (ms). One row keeps
 // the write cheap; the map is `conversationKey` → last-read time.
 const CONVERSATION_READS_KEY = "conversationReads";
@@ -872,6 +878,8 @@ function LoamApp() {
           purgedIds.add(message.id);
         }
       }
+      // What the person typed there goes with the channel: its own draft and those of threads under its posts.
+      clearDraftsForChannel(channelId, purgedIds);
 
       const keep: Message[] = [];
 
@@ -888,6 +896,10 @@ function LoamApp() {
 
       return keep;
     });
+    // Rendered bodies and decrypted pictures are cached by content, not by channel, so both caches are dropped
+    // whole (a removal is rare); whatever is still on screen renders or fetches again.
+    clearMarkdownCache();
+    clearImageObjectUrls();
 
     const active = activeConversationRef.current;
 
@@ -1068,7 +1080,13 @@ function LoamApp() {
       return;
     }
     setMessages((previous) => {
-      const expired = expiredMessageIds(previous, channelsRef.current, nodeTtlMs, nodeNow());
+      const expired = expiredMessageIds(
+        previous,
+        channelsRef.current,
+        nodeTtlMs,
+        nodeNow(),
+        nodeClockReported(),
+      );
       if (!expired.size) {
         return previous;
       }
@@ -1440,6 +1458,10 @@ function LoamApp() {
     async (request: MessageCreateRequest) => {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const heldReactionIds =
+        request.type === "reaction" && request.on === false
+          ? ownReactionIds(messagesRef.current, currentUserIdRef.current, request.targetMessageId, request.reaction)
+          : undefined;
 
       try {
         const response = await encryptedFetch("POST", "/api/messages", request, {
@@ -1473,6 +1495,15 @@ function LoamApp() {
 
         if (result.deletedMessageId) {
           removeMessage(result.deletedMessageId);
+        }
+
+        // The node had already taken this reaction away: this tap repeated a removal whose answer was lost.
+        // The copy still shown here is the only one left, so drop it. Only the copies held when the tap was
+        // sent: one that another tab added while this request was out is a new reaction the node still has.
+        if (result.unchanged && heldReactionIds) {
+          for (const id of heldReactionIds) {
+            removeMessage(id);
+          }
         }
       } catch (error) {
         // The assistant now answers from somewhere else: nothing was sent. Show the new destination (and,
@@ -1868,7 +1899,13 @@ function LoamApp() {
           const rememberedTtl = cachedRetentionTtl(cachedSync);
           setCachedNodeTtlMs(rememberedTtl);
           restoreNodeClock(cachedSync);
-          const expiredAtStart = expiredMessageIds(cachedMessages, cachedChannels, rememberedTtl, nodeNow());
+          const expiredAtStart = expiredMessageIds(
+            cachedMessages,
+            cachedChannels,
+            rememberedTtl,
+            nodeNow(),
+            nodeClockReported(),
+          );
           const keptMessages = expiredAtStart.size
             ? cachedMessages.filter((message) => !expiredAtStart.has(message.id))
             : cachedMessages;
@@ -2033,6 +2070,10 @@ function LoamApp() {
           // the DM inbox: its partners and unread dots, and any inbox request still in flight.
           setChannels([]);
           setMessages([]);
+          // Unsent text, rendered bodies and decrypted pictures are content too.
+          clearDrafts();
+          clearMarkdownCache();
+          clearImageObjectUrls();
           invalidateInboxRequests();
           setDmInbox(undefined);
           // The read markers name who this person talked to and when; they and the remembered conversation go.
@@ -2284,6 +2325,8 @@ function LoamApp() {
     // Liveness of the CURRENT socket (see `ws-liveness.ts`): the server heartbeats every admitted socket,
     // and a socket that goes quiet for ~2 beats is dead even though the browser never fired `close`.
     let watchdog: LivenessWatchdog | undefined;
+    // The CURRENT socket's admission deadline (`ADMISSION_TIMEOUT_MS`), until the node's first ping.
+    let admissionTimer: number | undefined;
 
     /** Drop a socket that stopped hearing from the server and reconnect. Its handlers are detached first:
      * on a half-dead TCP connection `close()` can take a long time to fire `onclose` (if it ever does). */
@@ -2293,6 +2336,8 @@ function LoamApp() {
       }
       watchdog?.stop();
       watchdog = undefined;
+      window.clearTimeout(admissionTimer);
+      admissionTimer = undefined;
       socketAdmittedRef.current = false;
       dead.onopen = null;
       dead.onclose = null;
@@ -2414,6 +2459,18 @@ function LoamApp() {
       watchdog?.stop();
       watchdog = createLivenessWatchdog(() => abandonSocket(nextSocket));
       const socketWatchdog = watchdog;
+      // Give up on this socket if the node never admits it. `abandonSocket` acts only while it is still the
+      // current socket, so a timer left from an earlier socket can't close a later one.
+      window.clearTimeout(admissionTimer);
+      const socketAdmissionTimer = window.setTimeout(() => abandonSocket(nextSocket), ADMISSION_TIMEOUT_MS);
+      admissionTimer = socketAdmissionTimer;
+      /** Stop this socket's admission deadline (and forget it, if it is still the current one). */
+      function stopAdmissionTimer(): void {
+        window.clearTimeout(socketAdmissionTimer);
+        if (admissionTimer === socketAdmissionTimer) {
+          admissionTimer = undefined;
+        }
+      }
       // Heartbeats this socket has delivered in sequence (see `gapStreak`).
       let pingsHeard = 0;
       socketAdmittedRef.current = false;
@@ -2423,6 +2480,7 @@ function LoamApp() {
        * (banned, over a cap, an expired session), which it opens, sends an error frame and closes. So this, not
        * `onopen`, is when the socket counts as live. */
       function admitted(): void {
+        stopAdmissionTimer();
         socketAdmittedRef.current = true;
         // A reconnect means events were missed (deletes, edits, new channels don't replay): pull
         // fresh state — config/channels/users plus the open conversation — instead of trusting the
@@ -2440,6 +2498,7 @@ function LoamApp() {
 
       nextSocket.onclose = () => {
         socketWatchdog.stop();
+        stopAdmissionTimer();
         if (disposed || attempt !== socketAttempt) {
           return;
         }
@@ -2608,6 +2667,7 @@ function LoamApp() {
       window.removeEventListener("online", checkConnection);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       watchdog?.stop();
+      window.clearTimeout(admissionTimer);
 
       if (reconnectTimer !== undefined) {
         window.clearTimeout(reconnectTimer);
@@ -2999,11 +3059,12 @@ function LoamApp() {
           onEdit={editMessage}
           onLeftChannel={removeChannel}
           onSetBlocked={setBlocked}
-          onReact={(messageId, reaction) =>
+          onReact={(messageId, reaction, on) =>
             sendMessage({
               type: "reaction",
               targetMessageId: messageId,
               reaction,
+              on,
             })
           }
           onSend={(body, attachments, messageLocation, clientMessageId) => {

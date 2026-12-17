@@ -278,6 +278,9 @@ export const en = {
   "error.db_unreadable.title": "The messages can't be read",
   "error.db_unreadable.body":
     "This network's database is damaged and couldn't be repaired. Try again; if it keeps happening, start a new network.",
+  "error.storage_unavailable.title": "LOAM couldn't open its messages",
+  "error.storage_unavailable.body":
+    "This computer's disk may be full, or the data folder can't be written to. Free some space, then try again. Nothing has been deleted.",
   "error.keychain_unavailable.title": "The keychain isn't available",
   "error.keychain_unavailable.body":
     "This network's key is kept in this computer's keychain, which LOAM can't reach right now. Unlock the keychain (on Linux, start your secret service) and try again, or start a new network with a passphrase.",

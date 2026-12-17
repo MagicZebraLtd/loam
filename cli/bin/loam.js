@@ -410,6 +410,16 @@ try {
     );
     process.exit(1);
   }
+  // SQLite couldn't open the file at all: a full or read-only disk, or another program holding it. The key is
+  // not at fault, so this comes before the passphrase and driver hints below. Nothing was changed on disk.
+  if (error?.code === "db_storage_unavailable") {
+    console.error(
+      `\nLOAM couldn't open the database in ${dataDir}. Nothing was changed.\n` +
+        "The disk may be full or read-only, or another program may be using the folder. Free some space\n" +
+        "or fix the folder, then start again.",
+    );
+    process.exit(1);
+  }
   // Only treat this as a missing-driver case when the error actually names the SQLCipher module —
   // a bare `Cannot find module` match would misreport any unrelated missing dependency.
   if (encrypted && String(error?.message ?? "").includes("better-sqlite3-multiple-ciphers")) {

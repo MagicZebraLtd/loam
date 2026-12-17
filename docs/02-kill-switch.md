@@ -80,6 +80,25 @@
 > cleared could roll the deletion back with nothing left to finish it. A checkpoint that comes back busy or
 > partial counts as a failed wipe, so the node stays locked with its journal on disk.
 >
+> **A full disk.** Deleting rows needs room in the write-ahead log and the journal needs room for its file,
+> so on a full disk an unencrypted node could do neither: the reset answered `wipe_unrecorded`, a restart
+> served every message again, and a second reset failed the same way. When the logical wipe throws and no
+> journal is on disk, the reset now deletes the database files and media instead
+> (`deleteAndVerifyAllWipeArtifactsDurable`, which also syncs the folder so a power cut can't bring the
+> files back), which needs no room and gives some back, writes the journal again now that there is room,
+> opens a fresh database, puts the settings row back and checkpoints it. Between the deletion and that
+> checkpoint the saved settings exist only in memory. If the fresh database can't take them (the disk filled
+> again), the journal's snapshot restores them at the next start, all but the sync token and the chat
+> service's key: no journal holds those two (it is a plain file), so the admin enters them again and a chat
+> service that used the key comes back off. If the journal couldn't be written either,
+> the node stays locked with the row held in memory, and the host's own Emergency Reset, run again in that
+> process once there is room, stores it (a restart before that reads `config.json` alone, and the notice
+> says so). It fails closed, as the fixed-key branches do, on a file it can't prove gone. With a journal on disk nothing changes: the
+> node stays locked and the next boot finishes the wipe. The encrypted branches delete files first and
+> were not affected. Run on a full disk image, both ways. While the disk is full every write is refused
+> (a post, an edit, a delete and a new joiner all get a 507 `storage_unavailable` and change nothing; a locked or read-only file stays a 500), and `store.transaction`
+> no longer hides the cause behind "cannot rollback - no transaction is active".
+>
 > Requests during a reset. Every branch runs the in-memory lockdown (`lockDownInMemory`) first, before its
 > first durable write or await: the 503 gate goes up, the users, channels and messages mirrors, sessions,
 > identity tokens, transport sessions, peer state and mesh state are emptied, `wipe` is broadcast, and the

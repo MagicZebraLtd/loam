@@ -10,6 +10,17 @@
 export type PassphrasePresenceForConfirm = 'present' | 'absent' | 'error';
 
 /**
+ * Read the launcher's `newDatabase` flag from a `db_encryption_locked` report. Only the ordinary locked
+ * report sends it (main.js, always a boolean); the reports after a launcher fault (a new network not applied,
+ * an unfinished setup, a reset still finishing) send none, and may well be followed by a key that creates the
+ * database. So only an explicit `false` means the database exists; anything else asks twice, which is
+ * harmless.
+ */
+export function reportCreatesDatabase(value: unknown): boolean {
+  return value !== false;
+}
+
+/**
  * Whether the locked screen must ask for the passphrase twice. `newDatabase` is the launcher's word
  * (main.js: no database file yet, or a start-fresh marker waiting, so this key creates one). The
  * "a passphrase governs this database" record being absent or unreadable counts too: after a Forget that

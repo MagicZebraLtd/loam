@@ -11,7 +11,7 @@ import { t } from "../i18n";
 import { fetchJson } from "../lib/api";
 import { markdownToPlainText } from "../lib/markdown";
 import { bodyFor, displayTime } from "../lib/message-format";
-import { nodeNow, RETENTION_PRUNE_INTERVAL_MS } from "../lib/retention";
+import { nodeClockReported, nodeNow, RETENTION_PRUNE_INTERVAL_MS } from "../lib/retention";
 import { requestErrorText } from "../lib/request-errors";
 import {
   applySearchChange,
@@ -111,7 +111,14 @@ export function SearchView({
   /** `rows` less what has passed its retention now. */
   function pruned(rows: Message[]): Message[] {
     const retention = retentionRef.current;
-    return pruneExpiredResults(rows, retention.channels, retention.nodeTtlMs, nodeNow(), retention.heldMessages);
+    return pruneExpiredResults(
+      rows,
+      retention.channels,
+      retention.nodeTtlMs,
+      nodeNow(),
+      retention.heldMessages,
+      nodeClockReported(),
+    );
   }
 
   /**

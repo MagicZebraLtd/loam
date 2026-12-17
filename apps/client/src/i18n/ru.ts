@@ -503,6 +503,7 @@ export const ru: Translation = {
   "error.assistant_busy": "Ассистент занят; попробуйте ещё раз чуть позже",
   "error.assistant_destination_changed": "Ассистент теперь отвечает из другого места. Проверьте откуда, затем отправьте снова.",
   "error.internal_error": "На этом узле LOAM что-то пошло не так",
+  "error.storage_unavailable": "На устройстве хоста закончилось место, поэтому сейчас ничего не удаётся сохранить. Сообщите хосту.",
   "error.channel_posting_disabled": "Публикация в каналах отключена на этом узле LOAM",
   "error.channel_create_disabled": "Создание каналов отключено на этом узле LOAM",
   "error.confirmation_required": "Требуется подтверждение: отправьте { \"confirm\": \"wipe\" }",

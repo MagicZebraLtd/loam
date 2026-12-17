@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./app";
 import { captureAdminClaimCode, takeAdminClaimCode } from "./lib/admin-link";
 import { captureInviteCode } from "./lib/invite";
-import { readDraft } from "./lib/drafts";
+import { clearDrafts, clearDraftsForChannel, readDraft, readSendAttempt, saveDraft, saveSendAttempt } from "./lib/drafts";
 import { CONFIRMED_USER_KEY } from "./lib/identity";
 import { linkCodePresentAtStartup } from "./lib/link-code-fragment";
 import { destroyDatabase, getAllRecords, putRecord, putRecords, resetLocalStoreForTests } from "./lib/local-store";
@@ -307,6 +307,42 @@ describe("identity-change purge at boot", () => {
     // The cached block list went with it.
     expect((await getAllRecords<{ id: string }>("sync")).map((record) => record.id)).not.toContain("blockList");
     expect(host.textContent).not.toContain("the previous identity's cached post");
+  });
+});
+
+describe("a reaction removal the node answers as already done", () => {
+  it("drops only the reactions held when it was sent, not one another tab added meanwhile", async () => {
+    const reaction = (id: string, createdAt: number): Message =>
+      ({ id, type: "reaction", targetMessageId: "m1", reaction: "👍", authorId: me.id, createdAt }) as Message;
+    await seedCache({ messages: [post("m1", troll.id, "a post"), reaction("r1", 101)] });
+    LiveWebSocket.sockets = [];
+    vi.stubGlobal("WebSocket", LiveWebSocket);
+    const fetchMock = stubNode({ content: true, blocks: [] });
+    const answer = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/messages" && init?.method === "POST") {
+        await held;
+        return json({ unchanged: true });
+      }
+      return answer(url, init);
+    });
+    const host = await boot("/channel/general");
+    const socket = LiveWebSocket.sockets.at(-1)!;
+    socket.open();
+    await settle();
+    host.querySelector<HTMLButtonElement>(".reaction-chip.is-active")!.click();
+    await settle(5);
+
+    // While the removal is out, the same person's other tab adds the reaction again.
+    socket.deliver({ type: "messageCreated", message: reaction("r2", 102) });
+    await settle();
+    release();
+    await settle();
+
+    expect(host.querySelector(".reaction-chip.is-active")).not.toBeNull();
+    expect((await getAllRecords<{ id: string }>("messages")).map((record) => record.id)).toContain("r2");
   });
 });
 
@@ -1418,6 +1454,37 @@ describe("what this device keeps after a conversation, a wipe or a bad row (revi
     });
   });
 
+  describe("unsent text goes when its conversation goes (sweep 2026-12-05)", () => {
+    afterEach(clearDrafts);
+
+    it("a removed channel takes its draft and its threads' drafts, and leaves the others", async () => {
+      const sidePost = { ...post("s1", troll.id, "in side"), channelId: "side" } as Message;
+      await seedCache({ channels: [general, side], messages: [sidePost] });
+      saveDraft("channel:side", "said in side");
+      saveDraft("thread:s1", "replied in side");
+      saveDraft("channel:general", "said in general");
+      stubContentNode({ "/api/channels": [general, side], "/api/dms": { conversations: [] } });
+
+      await boot("/settings");
+      FedWebSocket.sockets.at(-1)!.open();
+      FedWebSocket.sockets.at(-1)!.deliver({ type: "channelRemoved", channelId: "side" });
+      await settle();
+
+      expect(readDraft("channel:side")).toBe("");
+      expect(readDraft("thread:s1")).toBe("");
+      expect(readDraft("channel:general")).toBe("said in general");
+    });
+
+    it("a banned session keeps no drafts", async () => {
+      saveDraft("channel:general", "said in general");
+      stubContentNode({}, { ...me, banned: true });
+
+      await boot("/settings");
+
+      expect(readDraft("channel:general")).toBe("");
+    });
+  });
+
   describe("a wipe empties the page's memory too", () => {
     it("after a wipe frame no state holds the DM inbox, read markers, presence, typing or toasts", async () => {
       await seedReads({ [`dm:${peer.id}`]: 100 });
@@ -1871,6 +1938,54 @@ describe("out of range and back", () => {
     }
   });
 
+  it("a socket that opens but never hears the node's first heartbeat is given up after 15 seconds and reconnected", async () => {
+    stubNode({ content: true, blocks: [] });
+    const host = await boot("/channels");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      /** Move the clock and say how many sockets the app has made. */
+      const after = async (ms: number): Promise<number> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        await flush();
+        return LiveWebSocket.sockets.length;
+      };
+      // The boot's socket was made on the real clock: drop it, so every later one runs on the fake one.
+      LiveWebSocket.sockets.at(-1)!.drop();
+      await flush();
+      expect(await after(1_100)).toBe(2);
+
+      // A socket that closes before its deadline leaves no timer behind to close the next one.
+      const closedEarly = LiveWebSocket.sockets.at(-1)!;
+      closedEarly.openOnly();
+      expect(await after(10_000)).toBe(2);
+      closedEarly.drop();
+      await flush();
+      expect(await after(2_100)).toBe(3);
+      const silent = LiveWebSocket.sockets.at(-1)!;
+      silent.openOnly();
+      expect(await after(3_000)).toBe(3);
+      expect(silent.readyState).toBe(1);
+
+      // The link died after the upgrade: no first ping ever comes, and the page must not wait forever. This
+      // socket was made at 13.1 s (a 2 s backoff after the drop at 11.1 s), so it is given up at 28.1 s.
+      expect(await after(11_800)).toBe(3);
+      expect(pill(host)).toContain("status-connecting");
+      await after(200);
+      expect(silent.readyState).toBe(3);
+      expect(pill(host)).toContain("status-offline");
+      expect(await after(4_100)).toBe(4);
+
+      // An admitted socket has no deadline.
+      const admittedSocket = LiveWebSocket.sockets.at(-1)!;
+      admittedSocket.open();
+      expect(await after(20_000)).toBe(4);
+      expect(admittedSocket.readyState).toBe(1);
+      expect(pill(host)).toContain("status-live");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a boot pass that succeeds after a failed one shows live again while the socket is admitted, and the failure is said in words", async () => {
     const fetchMock = stubNode({ content: true, blocks: [] });
     let unreachable = false;
@@ -1939,5 +2054,28 @@ describe("out of range and back", () => {
     LiveWebSocket.sockets.at(-1)!.deliver({ type: "wipe" });
     await settle();
     expect(readDraft("channel:general")).toBe("");
+  });
+});
+
+describe("clearDraftsForChannel", () => {
+  afterEach(clearDrafts);
+
+  it("forgets the channel's draft and send attempt and those of its threads, and keeps everything else", () => {
+    const attempt = (content: string) => ({ content, clientMessageId: "a".repeat(22) });
+    for (const key of ["channel:secret", "thread:post.1", "thread:post.2", "channel:general", "thread:post.9", "dm:user.b"]) {
+      saveDraft(key, `typed in ${key}`);
+      saveSendAttempt(key, attempt(key));
+    }
+
+    clearDraftsForChannel("secret", ["post.1", "post.2"]);
+
+    for (const key of ["channel:secret", "thread:post.1", "thread:post.2"]) {
+      expect(readDraft(key)).toBe("");
+      expect(readSendAttempt(key)).toBeUndefined();
+    }
+    for (const key of ["channel:general", "thread:post.9", "dm:user.b"]) {
+      expect(readDraft(key)).toBe(`typed in ${key}`);
+      expect(readSendAttempt(key)).toEqual(attempt(key));
+    }
   });
 });

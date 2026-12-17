@@ -493,6 +493,7 @@ export const fr: Translation = {
   "error.assistant_busy": "L’assistant est occupé ; réessayez dans un instant",
   "error.assistant_destination_changed": "L’assistant répond désormais depuis un autre endroit. Vérifiez d’où, puis renvoyez le message.",
   "error.internal_error": "Une erreur s’est produite sur ce nœud LOAM",
+  "error.storage_unavailable": "L’appareil de l’hôte n’a plus d’espace de stockage, donc rien ne peut être enregistré pour le moment. Prévenez l’hôte.",
   "error.channel_posting_disabled": "La publication dans les canaux est désactivée sur ce nœud LOAM",
   "error.channel_create_disabled": "La création de canaux est désactivée sur ce nœud LOAM",
   "error.confirmation_required": "Confirmation requise : envoyez { \"confirm\": \"wipe\" }",

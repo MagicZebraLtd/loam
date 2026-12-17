@@ -1,7 +1,7 @@
 import { createTransportIdentity, openTransport, sealTransport, transportServerAccept } from "@loam/crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { encryptedFetch, ensureSession, getSession, resetTransportStateForTests, resumeIdentity } from "./transport";
+import { bindSessionForTests, encryptedFetch, ensureSession, getSession, resetTransportStateForTests, resumeIdentity } from "./transport";
 
 // A sealed direct reply reads only as the answer it is (review 2026-11-18, docs/08 "Response binding"). The
 // node used to seal under strings built from the raw request target (`METHOD url#seq#status`, `METHOD
@@ -196,6 +196,7 @@ describe("a read that must not start a session (noRehandshake)", () => {
     const node = fakeNode(host, () => (unsealed ? new Response(null, { status: 401 }) : sealedReply({ enc: "garbage" }, 200)));
     vi.stubGlobal("fetch", node);
     await ensureSession("optional", host.publicKey);
+    bindSessionForTests();
     const calls = () => node.mock.calls.map(([url]) => url);
     expect(calls()).toEqual(["/api/transport/handshake"]);
 

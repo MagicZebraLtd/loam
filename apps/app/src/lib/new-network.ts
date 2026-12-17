@@ -120,8 +120,8 @@ export type PrepareResult = { ok: true } | { ok: false; error: string };
  * starting configuration, which also tells the launcher to empty the data folder first. The configuration is
  * stored (pending-new-network.ts) before the keys are cleared, so a kill before the launcher applies it
  * doesn't lose it; a failure to store it stops here, before anything that can't be undone. A passphrase
- * network chosen through "Choose every setting myself" keeps its passphrase (it is asked for at start-up
- * anyway; `clearStoredDbKeys` never touches it).
+ * network chosen through "Choose every setting myself" keeps passphrase mode, but every stored passphrase
+ * item is forgotten, so its first passphrase is typed (twice) at start-up.
  *
  * A failed preparation must leave the previous network openable, not locked out of its own database. So
  * both key items are read first (no snapshot, no change at all), the reversible writes (mode, hint) come
@@ -203,9 +203,11 @@ export async function prepareNewNetwork(record: SetupRecord, locale: AppLocale):
   if (!(await writePendingNewNetworkItem(serializeNewNetworkOperation(operation, true)))) {
     return rollBack(t('hostError.secureStore', { error: PENDING_NEW_NETWORK_ITEM }), true, true, true);
   }
-  if (current === 'passphrase' && target !== 'passphrase') {
-    await clearStoredPassphrase();
-  }
+  // Whatever the new mode: a passphrase typed for the previous network's next start would otherwise key a new
+  // passphrase network without the host being asked, and its "passphrase set" record would let them type a
+  // first passphrase only once. Best effort, after every step above, so a failure here can't undo or stop
+  // the setup.
+  await clearStoredPassphrase().catch(() => undefined);
   queueNewNetworkOperation(operation);
   return { ok: true };
 }

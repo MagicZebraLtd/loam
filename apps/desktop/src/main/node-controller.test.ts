@@ -391,6 +391,19 @@ describe("keys", () => {
     expect(controller.phaseName()).toBe("running");
   });
 
+  it("never calls the right passphrase wrong when the disk is full, and Try again keeps it", async () => {
+    const { controller, server, secrets, states } = makeController({ settings: { logLevel: "info", network: passphraseNetwork } });
+    await controller.initialize();
+    server.fail(coded("db_storage_unavailable"));
+    await controller.unlock({ passphrase: "right" });
+    expect(states.at(-1)).toMatchObject({ phase: "failed", error: { code: "storage_unavailable" } });
+    expect(states.some((state) => state.phase === "locked" && state.wrongPassphrase)).toBe(false);
+
+    await controller.start();
+    expect(controller.phaseName()).toBe("running");
+    expect(server.nodes[0]!.env.LOAM_DB_KEY).toBe(passphraseKey("right", secrets.current()!));
+  });
+
   it("asks for the passphrase again after a stop", async () => {
     const { controller, states } = makeController({ settings: { logLevel: "info", network: passphraseNetwork } });
     await controller.initialize();
@@ -415,6 +428,7 @@ describe("boot failures", () => {
     ["db_encryption_driver_missing", "db_encryption_driver_missing"],
     ["db_encryption_unreadable", "db_encryption_locked"],
     ["db_encryption_plaintext_unconverted", "db_encryption_locked"],
+    ["db_storage_unavailable", "storage_unavailable"],
   ])("shows %s as %s, and Retry starts again", async (code, expected) => {
     const { controller, server, states } = makeController({ settings: { logLevel: "info", network: community } });
     server.fail(coded(code));

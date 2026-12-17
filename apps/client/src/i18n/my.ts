@@ -493,6 +493,7 @@ export const my: Translation = {
   "error.assistant_busy": "အကူအညီပေးသူ အလုပ်များနေသည်၊ ခဏနေမှ ထပ်စမ်းကြည့်ပါ",
   "error.assistant_destination_changed": "အကူအညီပေးသူသည် ယခု အခြားနေရာမှ ဖြေကြားပါသည်။ မည်သည့်နေရာဖြစ်ကြောင်း စစ်ဆေးပြီးမှ ထပ်ပို့ပါ။",
   "error.internal_error": "ဤ LOAM node တွင် တစ်ခုခု မှားယွင်းသွားသည်",
+  "error.storage_unavailable": "လက်ခံစက်၏ သိုလှောင်နေရာ ပြည့်သွားသဖြင့် ယခု ဘာမျှ သိမ်းဆည်း၍ မရပါ။ host ကို ပြောပြပါ။",
   "error.channel_posting_disabled": "ဤ LOAM node တွင် channel တင်ခြင်း ပိတ်ထားသည်",
   "error.channel_create_disabled": "ဤ LOAM node တွင် channel ဖန်တီးခြင်း ပိတ်ထားသည်",
   "error.confirmation_required": "အတည်ပြုမှု လိုအပ်သည်- { \"confirm\": \"wipe\" } ပို့ပါ",

@@ -218,6 +218,7 @@ export const sw: Partial<AppCatalog> = {
   "boot.startFailedTitle": "Mwenyeji ameshindwa kuanza",
   "boot.portInUseTitle": "Programu nyingine inatumia mlango wa LOAM",
   "boot.portInUseBody": "LOAM inahitaji mlango wa mtandao 3000 kwenye simu hii, na programu nyingine tayari inautumia. Funga programu hiyo au uwashe upya simu, kisha gusa Jaribu tena.",
+  "boot.storageBody": "LOAM haikuweza kufungua hifadhidata yake. Huenda hifadhi ya simu hii imejaa. Ondoa baadhi ya vitu ili kupata nafasi, kisha jaribu tena. Hakuna kilichofutwa.",
   "boot.notReady": "Seva iliyojengwa ndani haikuwa tayari.",
   "boot.closeReopen": "Funga programu kisha uifungue tena ili kujaribu tena.",
   "notify.title": "Ruhusu arifa?",

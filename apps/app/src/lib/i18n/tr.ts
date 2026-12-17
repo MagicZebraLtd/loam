@@ -218,6 +218,7 @@ export const tr: Partial<AppCatalog> = {
   "boot.startFailedTitle": "Sunucu başlatılamadı",
   "boot.portInUseTitle": "LOAM'ın bağlantı noktasını başka bir uygulama kullanıyor",
   "boot.portInUseBody": "LOAM'ın bu telefonda 3000 numaralı ağ bağlantı noktasına ihtiyacı var ve başka bir uygulama onu zaten kullanıyor. O uygulamayı kapatın veya telefonu yeniden başlatın, sonra Tekrar dene'ye dokunun.",
+  "boot.storageBody": "LOAM veritabanını açamadı. Bu telefonun depolama alanı dolmuş olabilir. Biraz yer açın, sonra tekrar deneyin. Hiçbir şey silinmedi.",
   "boot.notReady": "Gömülü sunucu hazır duruma gelmedi.",
   "boot.closeReopen": "Yeniden denemek için uygulamayı kapatıp yeniden açın.",
   "notify.title": "Bildirimlere izin verilsin mi?",

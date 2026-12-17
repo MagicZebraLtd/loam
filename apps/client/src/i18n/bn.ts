@@ -493,6 +493,7 @@ export const bn: Translation = {
   "error.assistant_busy": "সহকারী ব্যস্ত; একটু পরে আবার চেষ্টা করুন",
   "error.assistant_destination_changed": "সহকারী এখন অন্য জায়গা থেকে উত্তর দেয়। কোথা থেকে তা দেখে নিন, তারপর আবার পাঠান।",
   "error.internal_error": "এই LOAM নোডে কিছু ভুল হয়েছে",
+  "error.storage_unavailable": "হোস্টের ডিভাইসে আর জায়গা নেই, তাই এখন কিছুই সংরক্ষণ করা যাচ্ছে না। হোস্টকে জানান।",
   "error.channel_posting_disabled": "এই LOAM নোডে চ্যানেলে পোস্ট করা নিষ্ক্রিয়",
   "error.channel_create_disabled": "এই LOAM নোডে চ্যানেল তৈরি নিষ্ক্রিয়",
   "error.confirmation_required": "নিশ্চিতকরণ প্রয়োজন: { \"confirm\": \"wipe\" } পাঠান",

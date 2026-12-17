@@ -20,6 +20,16 @@ describe("mapBootError", () => {
     });
   });
 
+  it.each(["passphrase", "persistent", "ephemeral", "off"] as const)(
+    "reports a full or read-only disk as storage, never a wrong passphrase or a lost key (%s)",
+    (mode) => {
+      expect(mapBootError(coded("db_storage_unavailable"), mode)).toMatchObject({
+        kind: "failed",
+        error: { code: "storage_unavailable" },
+      });
+    },
+  );
+
   it.each([
     ["EADDRINUSE", "port_in_use"],
     ["db_encryption_driver_missing", "db_encryption_driver_missing"],

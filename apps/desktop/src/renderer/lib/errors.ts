@@ -29,6 +29,13 @@ export const ERROR_COPY: Record<DesktopErrorCode, ErrorCopy> = {
   },
   db_encryption_locked: { title: "error.db_encryption_locked.title", body: "error.db_encryption_locked.body", newNetwork: true, download: false },
   db_unreadable: { title: "error.db_unreadable.title", body: "error.db_unreadable.body", newNetwork: true, download: false },
+  // The data is fine and only needs space or a writable folder: erasing it would be the wrong way out.
+  storage_unavailable: {
+    title: "error.storage_unavailable.title",
+    body: "error.storage_unavailable.body",
+    newNetwork: false,
+    download: false,
+  },
   // The key lives in the keychain: if the keychain stays out of reach, the data can't be opened either.
   keychain_unavailable: { title: "error.keychain_unavailable.title", body: "error.keychain_unavailable.body", newNetwork: true, download: false },
   client_missing: { title: "error.client_missing.title", body: "error.client_missing.body", newNetwork: false, download: true },

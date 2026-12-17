@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 import type { AppContext } from "./app-context.js";
 import { configRowJson, mergeConfig } from "./config.js";
+import { storageIsFull } from "./db.js";
 import { activeBackendKey, llmProviderRefusal } from "./llm.js";
 import { errorBody } from "./errors.js";
 import { makeAdminSetupCode } from "./identity.js";
@@ -60,7 +61,24 @@ function writeThroughLauncherOwnedOnDevice(ctx: AppContext, previous: LoamConfig
     return "skipped";
   }
 
-  (llm as { onDevice: unknown }).onDevice = next.llm.onDevice;
+  // Only the fields this save changed go onto the block as the file holds it NOW. The launcher rewrites the
+  // block while the node runs (the model manager activating or switching off a model, effective at the next
+  // start), so the copy in memory can be older than the file: writing it back whole undid that.
+  const fileBlock = (llm as { onDevice: unknown }).onDevice;
+  const merged: Record<string, unknown> = fileBlock && typeof fileBlock === "object" ? { ...(fileBlock as Record<string, unknown>) } : {};
+  const before = previous.llm.onDevice as Record<string, unknown>;
+  const after = next.llm.onDevice as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) {
+      continue;
+    }
+    if (after[key] === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = after[key];
+    }
+  }
+  (llm as { onDevice: unknown }).onDevice = merged;
   return ctx.lifecycle.durableWriteFileSync(ctx.configPath, JSON.stringify(file, null, 2)) ? "written" : "failed";
 }
 
@@ -327,7 +345,7 @@ export function registerAdminRoutes(ctx: AppContext): void {
 export function applyConfigUpdate(
   ctx: AppContext,
   update: LoamConfigUpdate,
-): { ok: true } | { ok: false; status: 400 | 500; error: string } {
+): { ok: true } | { ok: false; status: 400 | 500 | 507; error: string } {
   // A link code (sync-links.ts) is written by setup and removed once used; a form an admin loaded
   // earlier still holding it must not put a spent code back, nor can a save add one.
   if (update.sync?.peers) {
@@ -375,7 +393,12 @@ export function applyConfigUpdate(
     return { ok: false, status: 400, error: refusal };
   }
 
-  if (commitAdminConfig(ctx, next) === "failed") {
+  const committed = commitAdminConfig(ctx, next);
+  if (committed === "storage_full") {
+    // The answer every other write gives on a full disk, so the admin learns why the save didn't take.
+    return { ok: false, status: 507, error: "The host's storage is full" };
+  }
+  if (committed === "failed") {
     return { ok: false, status: 500, error: "Internal server error" };
   }
   return { ok: true };
@@ -401,9 +424,10 @@ function withoutKeyForNewServiceOrigin(current: LoamConfig, next: LoamConfig, up
  * may have invalidated, setup-code bookkeeping, the bot and mesh identities, and the `configUpdated`
  * broadcast. Shared by `PATCH /api/admin/config` and accepting a sync link request. "failed" (nothing
  * applied) when a launcher-owned `llm.onDevice` edit couldn't reach config.json or the row couldn't be stored
- * (config.json's `llm.onDevice` is then put back as it was).
+ * (config.json's `llm.onDevice` is then put back as it was); "storage_full" (nothing applied either) when the
+ * row couldn't be stored because the disk is full, so the route can say so.
  */
-export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "failed" {
+export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "failed" | "storage_full" {
   // Before anything is applied: a launcher-owned `llm.onDevice` edit that can't reach config.json would be
   // reverted at the next boot, so refuse the whole save rather than half-apply it.
   const onDeviceWrite = writeThroughLauncherOwnedOnDevice(ctx, ctx.appConfig, next);
@@ -428,9 +452,19 @@ export function commitAdminConfig(ctx: AppContext, next: LoamConfig): "ok" | "fa
     if (onDeviceWrite === "written" && writeThroughLauncherOwnedOnDevice(ctx, next, ctx.appConfig) !== "written") {
       ctx.server.log.error("Couldn't put llm.onDevice back in config.json after the failed save; the next start uses the new value");
     }
-    return "failed";
+    return storageIsFull(error) ? "storage_full" : "failed";
   }
   ctx.appConfig = next;
+  // An ephemeral-key node's database, and the row just stored in it, is gone at the next start: config.json is
+  // the only place the save can outlive it (`keepConfigForNextStart`). The save stands either way, since a
+  // setting that lasts until the node stops still beats one that was refused (join by approval turned on
+  // in the middle of an event, say), but it must not be silent.
+  if (ctx.lifecycle.ephemeralDbKey && !ctx.lifecycle.keepConfigForNextStart(next)) {
+    ctx.server.log.error(
+      "The settings were saved for this run only: config.json could not be written, and this node's database " +
+        "is new at every start, so they will be lost when it stops.",
+    );
+  }
   // `required` (set directly, or by the hardened profile) is checked when a socket connects; a socket that
   // connected under `optional` without a bound session would otherwise keep receiving every event, in the
   // clear if it had no session key. Close those the moment the mode changes, before anything below can
