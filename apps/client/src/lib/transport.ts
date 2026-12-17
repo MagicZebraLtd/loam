@@ -703,6 +703,26 @@ function timeLimitedSignal(outer: AbortSignal | undefined, timeoutMs: number): {
   };
 }
 
+/**
+ * `shared`, unless `signal` aborts first: then the abort's reason, as `fetch` would have rejected for that
+ * signal (an `AbortError` for a plain `abort()`). Only this caller stops waiting; `shared` runs on, so the
+ * other waiters and the reconnect that owns it still get its result. Without a signal it is `shared` as is.
+ */
+function untilAborted<T>(shared: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) {
+    return shared;
+  }
+  const abortReason = (): unknown => signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  if (signal.aborted) {
+    return Promise.reject(abortReason());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(abortReason());
+    signal.addEventListener("abort", onAbort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /** A session request's JSON body, or undefined when it isn't JSON. A read the time limit cut short, or one the
  * network dropped, fails as itself, so the caller sees the node out of reach, not a bad answer. */
 function sessionReplyBody(response: Response): Promise<unknown> {
@@ -1328,9 +1348,10 @@ async function attemptFetch(
     // an empty DM history came back sealed and bound to the request, so it was trusted and written over this
     // member's copy. Wait for a reconnect that is binding a session right now; never start one from here (the
     // socket loop and the boot pass own that, and a second handshake would orphan the session they are
-    // binding). Otherwise fail like a missing session, which callers show as out of reach.
+    // binding). Otherwise fail like a missing session, which callers show as out of reach. A reconnect can take
+    // about 30 s, so a caller whose own signal aborts first stops waiting then, as its fetch would have.
     if (!active.bound) {
-      if (!retried && reHandshakeInFlight && (await reHandshakeInFlight)) {
+      if (!retried && reHandshakeInFlight && (await untilAborted(reHandshakeInFlight, init.signal))) {
         return attemptFetch(method, path, body, init, true);
       }
       throw requiredSessionMissing();

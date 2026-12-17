@@ -79,6 +79,13 @@ export function createKillSwitch(ctx: AppContext) {
   let syncPauseUnstored = false;
 
   /**
+   * The saved settings (the `config` row) a plaintext reset took out of the database files it deleted and has
+   * not yet made durable in the new one. Until it has, this is the only copy when no wipe journal could be
+   * written: a later attempt in this process writes it back instead of reading the row-less new database.
+   */
+  let configRowAwaitingRestore: string | undefined;
+
+  /**
    * Turn sync off for the reset, keeping the peers and the token (docs/02, docs/11). A linked network still
    * holds every public post this node had, and once the wipe has emptied the tombstones, the imported-record
    * provenance and the users, nothing here would refuse them: the next round would hand them back, with their
@@ -446,7 +453,10 @@ export function createKillSwitch(ctx: AppContext) {
               "finish it.",
           );
         }
-        const storedConfig = ctx.store.getConfigValue("config");
+        // A row an earlier attempt could not make durable in the new database comes first: that database has no
+        // row (and its store may be closed, so it isn't asked).
+        const heldRow = configRowAwaitingRestore;
+        const storedConfig = heldRow ?? ctx.store.getConfigValue("config");
         // The row to keep: only `sync.enabled` is written, into whatever the row holds. A node that never saved
         // its settings has no row and reads config.json at every start; storing the whole running config there
         // would make every later edit to that file a no-op (the row wins), so it gets the pause alone, and a
@@ -455,9 +465,9 @@ export function createKillSwitch(ctx: AppContext) {
         try {
           ctx.store.wipeAll();
           // wipeAll keeps the `config` row, which still has sync on: store the pause (pauseSyncForReset) in the
-          // same file before the checkpoint below makes both durable.
-          if (syncPauseUnstored) {
-            ctx.store.setConfigValue("config", configRowWithSyncOff(storedConfig));
+          // same file before the checkpoint below makes both durable. A held row goes back the same way.
+          if ((syncPauseUnstored || heldRow !== undefined) && configRowToKeep !== undefined) {
+            ctx.store.setConfigValue("config", configRowToKeep);
             syncPauseUnstored = false;
           }
           // `secure_delete` zeroed what wipeAll just deleted, but pages an older build freed without it (rows
@@ -471,6 +481,7 @@ export function createKillSwitch(ctx: AppContext) {
           // `loam.db`. The checkpoint folds the WAL into `loam.db` and syncs it; one that comes back busy or
           // partial throws, and the guard below then reports an incomplete wipe with the journal still on disk.
           ctx.store.checkpoint();
+          configRowAwaitingRestore = undefined;
         } catch (logicalWipeError) {
           // With the journal on disk the next boot finishes this wipe before it serves, as the guard below says.
           if (journaled) {
@@ -502,15 +513,51 @@ export function createKillSwitch(ctx: AppContext) {
                 `gone durably (${remaining}). ${restartAdvice()}`,
             );
           }
-          ctx.store = ctx.lifecycle.openLoamStore();
-          if (configRowToKeep !== undefined) {
-            ctx.store.setConfigValue("config", configRowToKeep);
+          // The deletion gave room back: record the reset now. From here to the checkpoint below the saved
+          // settings exist only in memory, and with the journal on disk a failure in that stretch is one the next
+          // boot finishes, restoring them from the journal's snapshot into config.json. The tail clears it.
+          journaled = ctx.lifecycle.writeWipeJournal("delete-pending", ctx.lifecycle.sanitizeConfigForRestart(ctx.appConfig));
+          if (!journaled) {
+            ctx.server.log.error(
+              "Kill switch (plaintext): the database files are deleted and the wipe journal still could not be " +
+                "written; until the new database holds them, the saved settings exist only in memory.",
+            );
           }
-          syncPauseUnstored = false;
-          // The row just written is the only copy of the saved settings left, and the store commits without a
-          // sync: fold it into the file before the reset is reported done (a checkpoint that fails throws, and
-          // the guard below reports the reset incomplete).
-          ctx.store.checkpoint();
+          // Kept across attempts until the new database holds it durably: a second reset in this process would
+          // otherwise read that database's empty config table and drop the settings for good.
+          if (configRowToKeep !== undefined) {
+            configRowAwaitingRestore = configRowToKeep;
+          }
+          try {
+            ctx.store = ctx.lifecycle.openLoamStore();
+            if (configRowToKeep !== undefined) {
+              ctx.store.setConfigValue("config", configRowToKeep);
+            }
+            syncPauseUnstored = false;
+            // The row just written is the only copy of the saved settings left, and the store commits without a
+            // sync: fold it into the file before the reset is reported done.
+            ctx.store.checkpoint();
+          } catch (prepareError) {
+            ctx.server.log.error(prepareError, "Kill switch (plaintext): the new database could not be prepared");
+            const detail = prepareError instanceof Error ? prepareError.message : String(prepareError);
+            // What a restart does depends on what is left to lose: with the journal, nothing; without it, the
+            // saved settings when there were any (a node set up by config.json alone has none in the database).
+            let closing = restartAdvice();
+            if (!journaled) {
+              closing =
+                configRowAwaitingRestore === undefined
+                  ? "The node is locked down (503); restart it to start on a new database (its settings come from " +
+                    "config.json, which is untouched)."
+                  : "The node is locked down (503). The wipe journal could not be written, so the saved settings " +
+                    "are held in memory only and a restart reads config.json alone: once there is room on the disk, " +
+                    "fire the Emergency Reset again from the host's own screen before restarting, and it stores them.";
+            }
+            return lockDownAndReportIncomplete(
+              `KILL SWITCH NOTICE: the old database files are deleted, but the new database could not be prepared ` +
+                `(${detail}). ${closing}`,
+            );
+          }
+          configRowAwaitingRestore = undefined;
         }
         // wipeAll keeps the live plaintext DB open (and its config), but stale
         // migration/recovery artifacts from a PRIOR encrypted era — the legacy-key `.premigration` snapshot

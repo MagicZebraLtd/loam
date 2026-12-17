@@ -37,7 +37,7 @@ the project is pre-1.0, so the surface can still change. Dates are UTC.
   for `loam` and a Raspberry Pi, and "Off" in the apps), a full disk left the reset unable to delete
   anything or to record that it had been asked: it said it could not be completed, and after a restart
   every message was served again. It now deletes the database files instead, which needs no free space,
-  and finishes. Encrypted networks already did. (docs/02)
+  and finishes, keeping the network's saved settings. Encrypted networks already did. (docs/02)
 - **A device on the network can no longer fill the node's error log.** An oversized or malformed socket
   message closed that connection, as it should, but each one also wrote an error with a stack trace to the
   node's log (logcat, on the Android host), before anything checked who sent it. Those are no longer logged

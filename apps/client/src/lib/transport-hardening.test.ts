@@ -751,4 +751,52 @@ describe("a reconnect whose handshake lands but whose resume does not", () => {
     // And the socket opens under the bound session.
     expect(wsUrl("ws://node/ws")).toContain(`enc=${getSession()?.sessionId}`);
   });
+
+  it("a send whose own time limit runs out stops waiting for the reconnect, and the reconnect still binds", async () => {
+    const node = await joinedMember();
+
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const answer = node.fetch.getMockImplementation()!;
+    node.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/session/resume") {
+        await held;
+      }
+      return answer(url, init);
+    });
+
+    const reconnect = reestablishSession();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(getSession()?.bound).toBe(false);
+
+    // The send gives up after its own 10 s, as `sendMessage` does, while the resume is still out.
+    const controller = new AbortController();
+    const send = encryptedFetch("POST", "/api/messages", { body: "hi" }, { signal: controller.signal });
+    let sendOutcome: unknown = "still waiting";
+    void send.then(
+      () => (sendOutcome = "answered"),
+      (error: unknown) => (sendOutcome = error),
+    );
+    await vi.advanceTimersByTimeAsync(50);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendOutcome).toMatchObject({ name: "AbortError" });
+    // Nothing of the send reached the node.
+    expect(node.ranAs).toEqual([{ path: "/api/dms/user.friend", as: "user.member" }]);
+
+    // An already aborted signal is refused at once too.
+    await expect(encryptedFetch("POST", "/api/messages", { body: "again" }, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+
+    // The shared reconnect was not cut short: it binds, and the next request goes out as the member.
+    release();
+    expect(await reconnect).toBe(true);
+    expect(getSession()?.bound).toBe(true);
+    expect(await (await encryptedFetch("GET", "/api/dms/user.friend")).json()).toEqual([{ id: "msg.1" }]);
+    expect(node.ranAs).toEqual([
+      { path: "/api/dms/user.friend", as: "user.member" },
+      { path: "/api/dms/user.friend", as: "user.member" },
+    ]);
+  });
 });

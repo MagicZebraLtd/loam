@@ -44,8 +44,47 @@ vi.mock("./secrets.js", async (importOriginal) => {
   };
 });
 
+// When `refuseOnNextOpen` is set, the next store opened refuses its first write of the `config` row, or its first
+// checkpoint, as a disk that filled up again would; otherwise the real `openStore`.
+const storeFaults = vi.hoisted(() => ({ refuseOnNextOpen: undefined as "config" | "checkpoint" | undefined }));
+vi.mock("./db.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./db.js")>();
+  return {
+    ...original,
+    openStore: (...args: Parameters<typeof original.openStore>) => {
+      const store = original.openStore(...args);
+      const refuse = storeFaults.refuseOnNextOpen;
+      storeFaults.refuseOnNextOpen = undefined;
+      let refused = false;
+      /** Throws a full disk the first time `fault` is the one armed. */
+      const fullDiskOnce = (fault: "config" | "checkpoint"): void => {
+        if (refuse === fault && !refused) {
+          refused = true;
+          throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+        }
+      };
+      if (refuse) {
+        const setConfigValue = store.setConfigValue.bind(store);
+        const checkpoint = store.checkpoint.bind(store);
+        store.setConfigValue = (key, value) => {
+          if (key === "config") {
+            fullDiskOnce("config");
+          }
+          setConfigValue(key, value);
+        };
+        store.checkpoint = () => {
+          fullDiskOnce("checkpoint");
+          checkpoint();
+        };
+      }
+      return store;
+    },
+  };
+});
+
 afterEach(async () => {
   resetFsFaults();
+  storeFaults.refuseOnNextOpen = undefined;
   await teardownApps();
 });
 
@@ -651,6 +690,141 @@ describe("kill switch", () => {
     ).json() as { killSwitch: { enabled: boolean }; retention: { messageTtlMs?: number } };
     expect(kept).toMatchObject({ killSwitch: { enabled: true }, retention: { messageTtlMs: 3_600_000 } });
   });
+
+  /** A node with an admin-saved retention time (in the database's config row only) and one message. */
+  async function nodeWithSavedSetting() {
+    const made = await makeApp({ killSwitch: { enabled: true } });
+    const admin = await newSession(made.app);
+    expect(
+      (
+        await made.app.server.inject({
+          method: "PATCH",
+          url: "/api/admin/config",
+          headers: { cookie: admin.cookie },
+          payload: { retention: { messageTtlMs: 3_600_000 } },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await made.app.server.inject({
+          method: "POST",
+          url: "/api/messages",
+          headers: { cookie: admin.cookie },
+          payload: { type: "channelPost", channelId: "general", body: "MUST_NOT_OUTLIVE_A_FULL_DISK" },
+        })
+      ).statusCode,
+    ).toBe(201);
+    return { ...made, admin };
+  }
+
+  /** The row wipe hits a full disk; once it has, `afterDeletion` sets up what the disk allows next. */
+  function failRowWipe(app: LoamApp, afterDeletion: () => void): void {
+    app.store.wipeAll = () => {
+      afterDeletion();
+      throw Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+    };
+  }
+
+  /** `run`'s result and the incomplete-reset notices the node reported to its host while it ran. */
+  async function withNotices<T>(run: () => Promise<T>): Promise<{ result: T; notices: string[] }> {
+    const notices: string[] = [];
+    const host = globalThis as { __loamReportBootError?: (message: string, code: string) => void };
+    host.__loamReportBootError = (message) => notices.push(message);
+    try {
+      return { result: await run(), notices };
+    } finally {
+      delete host.__loamReportBootError;
+    }
+  }
+
+  /** The retention time a freshly opened node runs with. */
+  async function retentionAfterRestart(restarted: LoamApp): Promise<number | undefined> {
+    const admin = await newSession(restarted);
+    expect(admin.isAdmin).toBe(true);
+    const settings = (
+      await restarted.server.inject({ method: "GET", url: "/api/admin/config", headers: { cookie: admin.cookie } })
+    ).json() as { retention: { messageTtlMs?: number } };
+    return settings.retention.messageTtlMs;
+  }
+
+  it("records the reset once deleting the files gave room back, so a fresh database that can't take the settings loses nothing", async () => {
+    const { app, dataDir, admin } = await nodeWithSavedSetting();
+
+    wipeMarkerWriteFailure.armed = true;
+    // Deleting the database files frees room: the journal fits now, but the disk fills again before the new
+    // database takes the settings.
+    failRowWipe(app, () => {
+      wipeMarkerWriteFailure.armed = false;
+      storeFaults.refuseOnNextOpen = "config";
+    });
+    const { result: wipe, notices } = await withNotices(() => postKillSwitch(app, admin.cookie));
+    expect(wipe.statusCode).toBe(503);
+    expect(wipe.json()).toMatchObject({ code: "wipe_incomplete", journaled: true });
+    expect(notices).toEqual([expect.stringMatching(/old database files are deleted.*restart it to finish the wipe/)]);
+    expect(readJournalPhase(dataDir)).toBe("delete-pending");
+
+    // The restart finishes the reset from the journal and keeps the saved setting.
+    const restarted = await reopenApp(app, dataDir);
+    expect(existsSync(join(dataDir, ".loam-wipe-phase"))).toBe(false);
+    expect(restarted.store.loadMessages()).toEqual([]);
+    expect(await retentionAfterRestart(restarted)).toBe(3_600_000);
+  });
+
+  it("keeps the saved settings in memory when the reset can be recorded nowhere, and a second reset stores them", async () => {
+    const { app, dataDir, admin } = await nodeWithSavedSetting();
+
+    // The disk stays full for the journal through both attempts.
+    wipeMarkerWriteFailure.armed = true;
+    failRowWipe(app, () => {
+      storeFaults.refuseOnNextOpen = "config";
+    });
+    const { result: wipe, notices } = await withNotices(() => postKillSwitch(app, admin.cookie));
+    expect(wipe.statusCode).toBe(503);
+    expect(wipe.json()).toMatchObject({ code: "wipe_unrecorded", journaled: false });
+    expect(notices).toEqual([expect.stringMatching(/old database files are deleted.*held in memory only/)]);
+
+    // The host's own Emergency Reset runs in this process; the new database takes the settings this time.
+    expect((await app.emergencyReset()).complete).toBe(true);
+    wipeMarkerWriteFailure.armed = false;
+    expect(app.store.loadMessages()).toEqual([]);
+
+    const restarted = await reopenApp(app, dataDir);
+    expect(restarted.store.loadMessages()).toEqual([]);
+    expect(await retentionAfterRestart(restarted)).toBe(3_600_000);
+  });
+
+  for (const syncOn of [true, false]) {
+    it(`leaves a node with no saved settings ${
+      syncOn ? "with only the sync pause stored" : "with nothing stored"
+    } through the same failure and a second reset`, async () => {
+      const { app } = await makeApp({
+        killSwitch: { enabled: true },
+        ...(syncOn ? { sync: { enabled: true, peers: [{ url: "http://192.0.2.10:3000" }] } } : {}),
+      });
+      expect(app.store.getConfigValue("config")).toBeUndefined();
+
+      wipeMarkerWriteFailure.armed = true;
+      // With no row to put back, the new database's first checkpoint is what the full disk refuses.
+      failRowWipe(app, () => {
+        storeFaults.refuseOnNextOpen = syncOn ? "config" : "checkpoint";
+      });
+      const { result: first, notices } = await withNotices(() => app.emergencyReset());
+      expect(first.complete).toBe(false);
+      // Only a node with something stored is told its settings are at risk.
+      expect(notices).toEqual([
+        expect.stringMatching(syncOn ? /held in memory only/ : /restart it to start on a new database/),
+      ]);
+      expect((await app.emergencyReset()).complete).toBe(true);
+      wipeMarkerWriteFailure.armed = false;
+      const row = app.store.getConfigValue("config");
+      if (syncOn) {
+        expect(JSON.parse(row ?? "null")).toEqual({ sync: { enabled: false } });
+      } else {
+        expect(row).toBeUndefined();
+      }
+    });
+  }
 
   // The journal lands on disk but the folder sync after it fails, so the write reports not durable. The
   // reset still clears it once done: a journal left behind would make the next start delete the new database.
