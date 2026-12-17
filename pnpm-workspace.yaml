@@ -9,13 +9,13 @@ packages:
 # deps stay in their own manifest.
 catalog:
   "@preact/preset-vite": ^2.10.6
-  "@types/node": ^24.19.4
+  "@types/node": ^24.19.5
   esbuild: ^0.28.2
-  jsdom: ^31.0.1
-  preact: ^11.2.0
-  tsx: ^4.23.15
+  jsdom: ^31.3.0
+  preact: ^11.3.0
+  tsx: ^4.23.16
   typescript: ~7.0.2
-  vite: ^8.3.8
+  vite: ^8.4.4
   vitest: ^5.1.2
 
 onlyBuiltDependencies:
