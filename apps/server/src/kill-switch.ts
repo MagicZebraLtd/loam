@@ -515,7 +515,8 @@ export function createKillSwitch(ctx: AppContext) {
           }
           // The deletion gave room back: record the reset now. From here to the checkpoint below the saved
           // settings exist only in memory, and with the journal on disk a failure in that stretch is one the next
-          // boot finishes, restoring them from the journal's snapshot into config.json. The tail clears it.
+          // boot finishes, restoring them from the journal's snapshot into config.json (all but the sync token and
+          // the chat service key, which no journal holds: sanitizeConfigForRestart). The tail clears it.
           journaled = ctx.lifecycle.writeWipeJournal("delete-pending", ctx.lifecycle.sanitizeConfigForRestart(ctx.appConfig));
           if (!journaled) {
             ctx.server.log.error(

@@ -88,7 +88,9 @@
 > files back), which needs no room and gives some back, writes the journal again now that there is room,
 > opens a fresh database, puts the settings row back and checkpoints it. Between the deletion and that
 > checkpoint the saved settings exist only in memory. If the fresh database can't take them (the disk filled
-> again), the journal's snapshot restores them at the next start; if the journal couldn't be written either,
+> again), the journal's snapshot restores them at the next start, all but the sync token and the chat
+> service's key: no journal holds those two (it is a plain file), so the admin enters them again and a chat
+> service that used the key comes back off. If the journal couldn't be written either,
 > the node stays locked with the row held in memory, and the host's own Emergency Reset, run again in that
 > process once there is room, stores it (a restart before that reads `config.json` alone, and the notice
 > says so). It fails closed, as the fixed-key branches do, on a file it can't prove gone. With a journal on disk nothing changes: the
